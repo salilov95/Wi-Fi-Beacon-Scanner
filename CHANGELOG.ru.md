@@ -6,6 +6,10 @@
 
 ## [Не выпущено]
 
+## [2.0.1] - 2026-12-16
+
+Обновили рабочее окно сканера. Показатели эфира сгруппированы, диапазоны выделены цветом, у вкладок появились значки. Логику сканирования, экспорт и сохранённые настройки не меняли.
+
 ## [2.0.0] - 2026-10-17
 
 Версия 2 - та же программа, переписанная на Rust + Tauri 2: своё окно вместо локального сервера и окна Edge и всё,
@@ -186,7 +190,8 @@
   (каналы, обзор, утилизация, сигнал во времени, журнал подключения, обход по плану этажа, находки,
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
-[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.0.0...HEAD
+[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0
 [1.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v1.1.0
 [1.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v1.0.1

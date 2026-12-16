@@ -20,7 +20,7 @@ jobs:
         include:
           - os: windows-latest
             python: "3.12"
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python: "3.9"
           - os: ubuntu-latest
             python: "3.13"
