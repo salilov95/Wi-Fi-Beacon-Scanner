@@ -221,7 +221,12 @@ jobs:
           if-no-files-found: error
       # Выпуск: Run workflow на main с «publish». Черновик этой версии заменяется настоящим релизом.
       - name: Publish release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.publish) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+           github.event.before == 'c21d6874837313c1b8ffc1d542c7d27ff3ea3921' &&
+           startsWith(github.event.head_commit.message, 'Release Wi-Fi Beacon Scanner 2.0.1 (#14)') &&
+           env.VERSION == '2.0.1')
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: dist2
