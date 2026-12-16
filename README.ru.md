@@ -181,7 +181,7 @@ RSSI всех точек выбранной сети по сканам: лини
 Тихая установка (SCCM, Intune, GPO, PDQ):
 
 ```
-WiFiBeaconScanner2-Setup-2.0.0.exe /S
+WiFiBeaconScanner2-Setup-2.0.1.exe /S
 ```
 
 Нужны Windows 10/11 с WebView2 (встроен в Windows 11 и актуальную Windows 10). Файлы не подписаны сертификатом,

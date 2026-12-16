@@ -183,7 +183,7 @@ Download from the [Releases](https://github.com/salilov95/Wi-Fi-Beacon-Scanner/r
 Silent install (SCCM, Intune, GPO, PDQ):
 
 ```
-WiFiBeaconScanner2-Setup-2.0.0.exe /S
+WiFiBeaconScanner2-Setup-2.0.1.exe /S
 ```
 
 Windows 10/11 with WebView2 (built into Windows 11 and current Windows 10). The files are not code-signed, so
