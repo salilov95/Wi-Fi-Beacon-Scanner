@@ -18,9 +18,9 @@ function hueOf(str) {
 
 // ---------- настройки вида (живут в браузере, приложение работает и без них) ----------
 const THEMES = [
-  {id: 'auto', name: T('Как в системе'), c: ['#eaf0f6', '#0f1e30', '#0065bc']},
-  {id: 'light', name: T('Светлая'), c: ['#eaf0f6', '#ffffff', '#0065bc']},
-  {id: 'dark', name: T('Тёмная'), dark: 1, c: ['#081321', '#0f1e30', '#55d6fc']},
+  {id: 'auto', name: T('Как в системе'), c: ['#eaf0f6', '#0f1e30', '#206980']},
+  {id: 'light', name: T('Светлая'), c: ['#eaf0f6', '#ffffff', '#206980']},
+  {id: 'dark', name: T('Тёмная'), dark: 1, c: ['#081321', '#0f1e30', '#80d7d4']},
   {id: 'nord', name: 'Nord', dark: 1, c: ['#2e3440', '#3b4252', '#88c0d0']},
   {id: 'solar', name: 'Solarized', dark: 1, c: ['#002b36', '#073642', '#3fcfc3']},
   {id: 'paper', name: T('Тёплая бумага'), c: ['#efe8da', '#faf6ec', '#2d6a52']},

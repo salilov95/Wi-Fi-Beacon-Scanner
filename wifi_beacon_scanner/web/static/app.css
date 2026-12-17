@@ -1,13 +1,13 @@
 /* Темы: набор переменных на <html data-theme="...">. Добавить тему = добавить блок здесь и строку в THEMES (app.js). */
 :root,html[data-theme=light]{
   --bg:#eaf0f6;--surface:#fff;--surface2:#f3f7fb;--fg:#112943;--mut:#506681;--line:#d5e0eb;
-  --accent:#0065bc;--accent-fg:#fff;--good:#17733a;--mid:#8f5600;--bad:#b4261f;
-  --sel:#dceeff;--hl:#fff0bf;--grid:#e6f2ff;color-scheme:light;
+  --accent:#206980;--accent-fg:#fff;--good:#17733a;--mid:#8f5600;--bad:#b4261f;
+  --sel:#dcedf2;--hl:#fff0bf;--grid:#e6f2ff;color-scheme:light;
 }
 html[data-theme=dark]{
   --bg:#081321;--surface:#0f1e30;--surface2:#16293f;--fg:#e6f2ff;--mut:#a0b8d1;--line:#284059;
-  --accent:#55d6fc;--accent-fg:#06212d;--good:#6cd28d;--mid:#f2b55a;--bad:#ff8d83;
-  --sel:#123e58;--hl:#3d3513;--grid:#222b34;color-scheme:dark;
+  --accent:#80d7d4;--accent-fg:#06212d;--good:#6cd28d;--mid:#f2b55a;--bad:#ff8d83;
+  --sel:#183c4a;--hl:#3d3513;--grid:#222b34;color-scheme:dark;
 }
 html[data-theme=nord]{
   --bg:#2e3440;--surface:#353c4a;--surface2:#3b4252;--fg:#eceff4;--mut:#b4bfd0;--line:#4c566a;
@@ -424,10 +424,25 @@ svg.chart .tlm.bad{stroke:var(--bad);opacity:1;stroke-width:2}
 #strip button.it:hover{border-color:var(--accent);background:var(--sel)}
 #strip button.it b{font-size:15px;background:color-mix(in srgb,currentColor 10%,transparent);text-align:center;padding:2px 6px;border-radius:5px}
 .filters{gap:7px;padding-block:8px}
-.filters .chk:has(.band){padding:4px 9px;border-radius:16px;border:1px solid var(--line);cursor:pointer}
-.filters .chk:has(.band:checked){color:var(--accent);border-color:color-mix(in srgb,var(--accent) 36%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--surface));font-weight:600}
-.band{margin:0}
-#q{background:var(--surface)}
+.filters{--tone:var(--accent)}
+.filters .chk:has(.band){padding:4px 10px;border-radius:8px;border:1px solid var(--line);cursor:pointer;color:var(--mut)}
+html:is([data-theme=light],[data-theme=dark]) .filters{
+  --low:light-dark(#247366,#8ed8c3);--midband:light-dark(#426694,#9dc8f6);--high:light-dark(#745593,#d2b4ee)
+}
+.filters .chk:has([value="2.4"]){--tone:var(--low,var(--accent))}
+.filters .chk:has([value="5"]){--tone:var(--midband,var(--accent))}
+.filters .chk:has([value="6"]){--tone:var(--high,var(--accent))}
+.filters .chk:has(.band:checked),.filters select:has(option:checked:not([value=""]):not([value="-200"])),#stdBtn.on{
+  color:var(--tone);border-color:color-mix(in srgb,var(--tone) 34%,var(--line));
+  background:color-mix(in srgb,var(--tone) 10%,var(--surface));font-weight:600
+}
+.filters select option{background:var(--surface);color:var(--fg);font-weight:400}
+.filters .chk:has(.band):hover,.filters :is(select,input[type=search]):hover{border-color:var(--tone)}
+.band{margin:0;accent-color:var(--tone)}
+.filters :is(select,input[type=search],button[data-menu]){border-radius:8px;background-color:var(--surface2)}
+.stdlist .chk{border-radius:5px;padding:3px 6px}
+.stdlist .chk:has(:checked){background:var(--sel)}
+.menu-list.std{max-height:60vh;overflow:auto}
 #tbl th{background:var(--surface2);font-size:12px}
 #tbl th.sorted{color:var(--accent)}
 #tbl tbody tr:not(.sel,.hl):hover{background:color-mix(in srgb,var(--accent) 7%,var(--surface))}

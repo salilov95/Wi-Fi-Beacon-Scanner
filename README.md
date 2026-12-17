@@ -145,8 +145,12 @@ Number of APs per channel, distribution by signal level, security, Wi-Fi generat
 
 ### Reports and themes
 
-PDF and Excel reports (with color scales for signal and load), HTML, CSV, measurement history, connection
-journal, JSON snapshot. Seven color themes: the screenshots above use the dark one, below is the light one.
+HTML and PDF reports open with a summary and the highest-priority finding, if any.
+In HTML, use **Review findings** to jump to recommended checks and affected BSSs.
+The channel map shows bandwidth and signal strength. In Excel, filter rows and compare signal and load using colour scales.
+
+CSV, measurement history, connection journal and JSON snapshots are also available.
+Check marks identify active bands. Each band has a distinct tint in the light and dark themes.
 
 <table>
   <tr>
@@ -183,7 +187,7 @@ Download from the [Releases](https://github.com/salilov95/Wi-Fi-Beacon-Scanner/r
 Silent install (SCCM, Intune, GPO, PDQ):
 
 ```
-WiFiBeaconScanner2-Setup-2.0.1.exe /S
+WiFiBeaconScanner2-Setup-2.1.0.exe /S
 ```
 
 Windows 10/11 with WebView2 (built into Windows 11 and current Windows 10). The files are not code-signed, so
