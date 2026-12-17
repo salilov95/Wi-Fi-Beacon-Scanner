@@ -210,6 +210,12 @@ fn english_report_has_no_russian() {
         ] {
             assert!(html.contains(section), "{scope}: нет {section}");
         }
+        if html.contains("<article class='f ") {
+            assert!(html.contains("href='#problems'"));
+            assert!(html.contains("Start here"));
+        } else {
+            assert!(!html.contains("class='priority'"));
+        }
         let ru: Vec<&str> = html
             .split(['<', '>'])
             .filter(|t| t.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)))

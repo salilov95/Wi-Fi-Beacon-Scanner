@@ -8,6 +8,7 @@
 <manuf> - база вендоров Wireshark (колонка «Вендор»). Нужны Playwright (Chromium) и Pillow - только для
 этого скрипта, программе они не нужны. План этажа и замеры обхода синтетические (survey_project), всё
 остальное - демо-режим 2.x, как `WiFiBeaconScanner2.exe --demo`. Снимки в README - в тёмной теме,
+WBS_DEMO_REPORTS - каталог для сохранения примеров HTML, PDF и XLSX.
 light.png - светлая тема для раздела «Отчёты и темы».
 """
 import io
@@ -57,7 +58,7 @@ def floor_plan() -> bytes:
     bg, wall = (250, 250, 247), (60, 64, 70)
     im = Image.new("RGB", (W, H), bg)
     d = ImageDraw.Draw(im)
-    font = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-Regular.otf", 30)
+    font = ImageFont.truetype("segoeui.ttf" if os.name == "nt" else "/usr/share/fonts/opentype/inter/Inter-Regular.otf", 30)
     d.rectangle([20, 20, W - 20, H - 20], outline=wall, width=8)
     top, bot = 300, 470                                   # коридор между y=300 и y=470
     for x0, x1 in ((20, 120), (200, 400), (480, 680), (760, 960), (1040, 1180), (1250, W - 20)):
@@ -113,7 +114,7 @@ def main() -> None:
     only = set(sys.argv[6:])
     port = 8820 + (LANG == "en")
     BASE = "http://127.0.0.1:%d" % port
-    env = dict(os.environ, WBS_BACKEND="demo", WBS_LANG=LANG, WBS_manuf=manuf)
+    env = dict(os.environ, WBS_BACKEND="demo", WBS_LANG=LANG, WBS_MANUF=manuf)
     srv = subprocess.Popen([exe, os.path.join(REPO, "contract/fixtures/demo-base.json"), str(port)],
                            env=env, stderr=subprocess.DEVNULL)
     try:
@@ -131,7 +132,7 @@ def main() -> None:
 
         os.makedirs(out, exist_ok=True)
         with sync_playwright() as pw:
-            br = pw.chromium.launch()
+            br = pw.chromium.launch(channel="msedge" if os.name == "nt" else None)
 
             def page(w, h):
                 pg = br.new_page(viewport={"width": w, "height": h}, bypass_csp=True)
@@ -166,6 +167,22 @@ def main() -> None:
 
             def want(name):
                 return not only or name in only
+
+            if want("report"):
+                pg = br.new_page(viewport={"width": 1280, "height": 900}, color_scheme="light")
+                html = api("/api/export/html", {"scope": "all"})
+                pg.set_content(html.decode("utf-8"))
+                pg.locator("header").screenshot(path=os.path.join(out, "report.png"))
+                samples = os.environ.get("WBS_DEMO_REPORTS")
+                if samples:
+                    os.makedirs(samples, exist_ok=True)
+                    base = os.path.join(samples, "wbs-demo-report-" + LANG)
+                    with open(base + ".html", "wb") as file:
+                        file.write(html)
+                    with open(base + ".xlsx", "wb") as file:
+                        file.write(api("/api/export/xlsx", {"scope": "all"}))
+                    pg.pdf(path=base + ".pdf", prefer_css_page_size=True, print_background=True)
+                pg.close()
 
             if want("main"):
                 pg = page(1760, 1000)

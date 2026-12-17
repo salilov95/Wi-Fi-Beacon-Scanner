@@ -18,9 +18,9 @@ function hueOf(str) {
 
 // ---------- настройки вида (живут в браузере, приложение работает и без них) ----------
 const THEMES = [
-  {id: 'auto', name: T('Как в системе'), c: ['#eef1f4', '#151b21', '#0a6c8f']},
-  {id: 'light', name: T('Светлая'), c: ['#eef1f4', '#ffffff', '#0a6c8f']},
-  {id: 'dark', name: T('Тёмная'), dark: 1, c: ['#0e1216', '#151b21', '#4fc3f0']},
+  {id: 'auto', name: T('Как в системе'), c: ['#eaf0f6', '#0f1e30', '#206980']},
+  {id: 'light', name: T('Светлая'), c: ['#eaf0f6', '#ffffff', '#206980']},
+  {id: 'dark', name: T('Тёмная'), dark: 1, c: ['#081321', '#0f1e30', '#80d7d4']},
   {id: 'nord', name: 'Nord', dark: 1, c: ['#2e3440', '#3b4252', '#88c0d0']},
   {id: 'solar', name: 'Solarized', dark: 1, c: ['#002b36', '#073642', '#3fcfc3']},
   {id: 'paper', name: T('Тёплая бумага'), c: ['#efe8da', '#faf6ec', '#2d6a52']},
@@ -362,10 +362,14 @@ function renderStrip() {
   const loaded = d.bss.filter((b) => b.util != null).sort((a, b) => b.util - a.util)[0];
   const c = {critical: 0, warning: 0, info: 0};
   for (const f of d.findings) c[f.severity]++;
-  const it = (label, val, extra) => `<span class="it"><span class="mut">${label}</span><b>${val}</b>${extra ? `<span class="mut">${extra}</span>` : ''}</span>`;
+  const it = (label, val, extra) => `<span class="it"><span class="mut">${label}</span><b>${val}</b>${extra ? `<span class="mut" title="${extra}">${extra}</span>` : ''}</span>`;
+  const bandStat = (band) => {
+    const n = cnt(band);
+    return `<span class="it band-stat" style="--share:${100 * n / d.bss.length}%"><span class="mut">${band} ${T('ГГц')}</span><b>${n}</b></span>`;
+  };
   el.innerHTML =
     it('BSS', d.bss.length) + it('SSID', ssids) +
-    it('2.4 ' + T('ГГц'), cnt('2.4')) + it('5 ' + T('ГГц'), cnt('5')) + (cnt('6') ? it('6 ' + T('ГГц'), cnt('6')) : '') +
+    bandStat('2.4') + bandStat('5') + (cnt('6') ? bandStat('6') : '') +
     it(T('Лучший сигнал'), `<span style="color:${sigText(best.rssi)}">${best.rssi}</span>`, T('дБм') + ', ' + esc(best.ssid)) +
     (loaded ? it(T('Макс. загрузка'), loaded.util.toFixed(0) + '%', T('канал {c}', {c: loaded.channel}) + ', ' + esc(loaded.ssid)) : '') +
     `<button type="button" class="it" data-goto="findings" title="${T('Открыть проблемы')}"><span class="mut">${T('Проблемы')}</span>` +

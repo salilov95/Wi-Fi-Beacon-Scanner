@@ -23,11 +23,11 @@ fn l(ru: &str, en: &str) -> String {
 }
 
 const CSS: &str = r#"
-:root{--paper:#fff;--ink:#15202b;--mut:#5b6875;--rule:#dce3e9;--soft:#f3f6f8;--accent:#0a6c8f;--accent-soft:#e3f1f6;
+:root{--paper:#fff;--ink:#15202b;--mut:#5b6875;--rule:#dce3e9;--soft:#f1f6fa;--accent:#176780;--accent-soft:#e3f1f6;
 --crit:#b4261f;--crit-soft:#fbeceb;--warn:#a15c00;--warn-soft:#fbf1e1;--info:#2c5fa8;--info-soft:#e9effa;--good:#1e7b45;
 --other:#7c8a97;--mono:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace}
-@media (prefers-color-scheme:dark){:root{--paper:#11161b;--ink:#e3e8ed;--mut:#93a0ad;--rule:#26313b;--soft:#18202a;
---accent:#56c1e6;--accent-soft:#16303c;--crit:#ff8b80;--crit-soft:#3a1f1d;--warn:#f1b35b;--warn-soft:#382a16;
+@media (prefers-color-scheme:dark){:root{--paper:#0e1b29;--ink:#e3e8ed;--mut:#93a0ad;--rule:#26313b;--soft:#172939;
+--accent:#82d3de;--accent-soft:#16303c;--crit:#ff8b80;--crit-soft:#3a1f1d;--warn:#f1b35b;--warn-soft:#382a16;
 --info:#8db4f5;--info-soft:#1c2840;--good:#6fd296;--other:#7b8794}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
@@ -103,17 +103,69 @@ tr.grp.mine th{color:var(--accent)}
 .kpis b{display:block;font-size:20px;color:var(--ink);font-weight:600}
 .kpis .bad b{color:var(--crit)}
 footer{margin-top:44px;padding-top:12px;border-top:1px solid var(--rule);font-size:12px;color:var(--mut);display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+header,.f,.kpis,td{overflow-wrap:anywhere}
+.head{border-bottom:1px solid var(--rule)}
+.priority{display:flex;align-items:baseline;gap:8px 18px;flex-wrap:wrap;background:var(--accent-soft);padding:10px 14px;border-radius:8px;margin-top:14px;break-inside:avoid}
+.priority strong{color:var(--accent)}
+.priority a{margin-left:auto;font-weight:600}
+.facts{gap:6px 12px}
+.facts>div{flex:1 1 auto;padding:6px 12px;border-left:2px solid var(--rule)}
+.f{border-left:3px solid var(--info);padding-left:12px}
+.f.critical{border-left-color:var(--crit)}
+.f.warning{border-left-color:var(--warn)}
+.f .check:not(:empty){background:var(--soft);border-radius:6px;padding:8px 12px;align-self:start}
+.f .check b{color:var(--accent)}
+@media screen{
+  main{padding-top:24px}
+  .brand svg{background:var(--accent-soft);border-radius:9px;padding:5px;width:32px;height:32px}
+  .sev{border-radius:10px}
+  nav.toc{gap:6px 12px;align-items:center}
+  nav.toc a{padding:5px 10px;background:var(--soft);border-radius:6px}
+  nav.toc a:hover,.priority a:hover{text-decoration:underline}
+  section{scroll-margin:16px}
+  .f{margin:12px 0;border-radius:6px;border:1px solid var(--rule);border-left-width:4px;padding:14px}
+  .f.info{border-left-color:var(--info)}
+  th{background:var(--soft);border-bottom-color:var(--rule)}
+  th,td{padding:7px 9px}
+  tbody tr:hover{background:var(--soft)}
+}
+@media screen and (max-width:900px){
+  main{padding:18px 14px}
+  .head,.f{grid-template-columns:1fr;gap:10px}
+  .verdict{justify-content:flex-start}
+  .sev{flex:1;min-width:0;padding:6px}
+  .sev span{font-size:12px}
+  .meta{grid-template-columns:minmax(0,30%) minmax(0,1fr)}
+  .band{overflow-x:auto}
+  .band svg{min-width:680px}
+}
 @page{size:A4 landscape;margin:11mm 12mm}
 @media print{
-:root{--paper:#fff;--ink:#15202b;--mut:#5b6875;--rule:#dce3e9;--soft:#f3f6f8;--accent:#0a6c8f;--accent-soft:#e3f1f6;
+:root{--paper:#fff;--ink:#15202b;--mut:#5b6875;--rule:#dce3e9;--soft:#f1f6fa;--accent:#176780;--accent-soft:#e3f1f6;
 --crit:#b4261f;--crit-soft:#fbeceb;--warn:#a15c00;--warn-soft:#fbf1e1;--info:#2c5fa8;--info-soft:#e9effa;--good:#1e7b45;--other:#7c8a97}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font-size:10.5px}main{max-width:none;padding:0}
 h1{font-size:24px}h2{font-size:15px;break-after:avoid}
-nav.toc{display:none}
+nav.toc,.priority a{display:none}
+.head{padding-bottom:8px}
+h1{margin:2px 0 8px}
+.meta{font-size:11px;gap:1px 12px}
+.map{margin:8px 0}
+.band{margin-bottom:4px}
+.band svg{height:118px}
+.band figcaption{font-size:11px;margin:0}
+.legend{font-size:10px;gap:10px}
+h2,.lead{break-after:avoid}
+header:has(.band:nth-of-type(3)) + #problems{break-before:page;margin-top:0}
+.priority{margin-top:8px;padding:6px 10px}
+.facts{margin-top:8px}
+.facts>div{padding:2px 8px}
+.facts b{font-size:16px}
 section{margin-top:22px}
 .f,tr,.band{break-inside:avoid}
 .f{grid-template-columns:120px minmax(0,1.3fr) minmax(0,1fr)}
+footer{margin-top:12px;padding-top:6px;break-before:avoid;break-inside:avoid;font-size:10px}
+td{padding-block:4px}
 table{font-size:9.5px}th{font-size:9px}.mono{font-size:9.5px}
 .tw{overflow:visible}
 }
@@ -412,8 +464,8 @@ fn findings(r: &ReportInput) -> String {
         "<section id='problems'><h2>{}</h2><p class='lead'>{}</p>",
         tr("Проблемы"),
         l(
-            "Сначала критичные. Справа - что проверить; внизу каждой - затронутые BSS.",
-            "Critical first. On the right: what to check; below each one: the affected BSSs."
+            "Сначала показаны критичные проблемы. Для каждой приведены доступные рекомендации и затронутые BSS.",
+            "Critical findings appear first, with recommended checks and affected BSSs where available."
         )
     );
     if r.findings.is_empty() {
@@ -824,6 +876,18 @@ pub fn render_html(r: &ReportInput) -> String {
         sev(count(WARNING), WARNING, ("предупреждение", "предупреждения", "предупреждений"), ("warning", "warnings")),
         sev(count(INFO), INFO, ("замечание", "замечания", "замечаний"), ("note", "notes")),
     );
+    // Same priority and stable ordering as the detailed findings below.
+    if let Some(first) = [CRITICAL, WARNING, INFO]
+        .iter()
+        .find_map(|sev| r.findings.iter().find(|f| f.severity == *sev))
+    {
+        out += &format!(
+            "<div class='priority'><strong>{}</strong><span>{}</span><a href='#problems'>{} →</a></div>",
+            l("С чего начать", "Start here"),
+            esc(&first.title),
+            l("Перейти к разбору", "Review findings")
+        );
+    }
     // факты об эфире
     let band_n = |band: &str| snap.bss.iter().filter(|b| b.band() == band).count();
     let ssids = {

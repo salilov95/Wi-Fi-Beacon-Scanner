@@ -7,7 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.0-beta.2] - 2026-12-17
+
 ### Changed
+- The report opens with the highest-priority finding. Band filters now use softer colours.
 - New look of the HTML and PDF report: a channel map per band at the top (each BSS drawn as its occupied
   bandwidth, height is the signal, your SSIDs in colour, the DFS range shaded), problem counters, a list of
   sections, problems as "what is wrong / what to check / affected BSSs", event badges in the connection journal,
@@ -19,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Development
 - `tools/compare_state.py` checks reports by content: everything the 1.x report contains (BSSs, problem texts,
   journal and sessions, survey points) is in the 2.x HTML, and the Excel cell values match 1.x.
+
+## [2.0.1] - 2026-12-16
+
+Updated the scanner workspace with a Wi-Fi signal summary, band filters, tab icons and clearer row selection. No changes to scan logic, exports or saved settings.
 
 ## [2.0.0] - 2026-10-17
 
@@ -199,7 +206,9 @@ reference scans in `contract/`.
   utilization, signal over time, connection journal, floor plan survey, findings, beacon, compare), PDF/Excel/
   HTML/CSV/JSON reports, color themes.
 
-[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0-beta.2...HEAD
+[2.1.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.0.1...v2.1.0-beta.2
+[2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0
 [1.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v1.1.0
 [1.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v1.0.1
