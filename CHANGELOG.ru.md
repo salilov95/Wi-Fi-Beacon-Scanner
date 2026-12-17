@@ -6,7 +6,7 @@
 
 ## [Не выпущено]
 
-## [2.1.0-beta.2] - 2026-12-17
+## [2.1.0] - 2026-12-17
 
 ### Изменено
 - В начале отчёта показана первая проблема с наивысшим приоритетом. Фильтры диапазонов получили более мягкие цвета.
@@ -205,8 +205,8 @@
   (каналы, обзор, утилизация, сигнал во времени, журнал подключения, обход по плану этажа, находки,
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
-[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0-beta.2...HEAD
-[2.1.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.0.1...v2.1.0-beta.2
+[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0
 [1.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v1.1.0
