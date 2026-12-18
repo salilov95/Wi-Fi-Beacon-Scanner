@@ -19,6 +19,16 @@ const WbsCapture = (() => {
       dst = mac(a, 0);
       let offset = 12;
       if (be(a, offset) === 0x8100) offset += 4;
+      // Wired-side IPv4 echo probes. Keep only a temporary pairing key.
+      if (be(a, offset) === 0x0800) {
+        const ip = offset + 2, h = (a[ip] & 15) * 4, icmp = ip + h;
+        if ((a[ip] >> 4) !== 4 || h < 20 || a[ip+9] !== 1 || (be(a, ip+6) & 0x3fff) ||
+            icmp+8 > a.length || be(a,ip+2) < h+8 || ![0,8].includes(a[icmp]) || a[icmp+1]) return;
+        const request = a[icmp] === 8;
+        const x = a.slice(ip+12,ip+16).join('.'), y = a.slice(ip+16,ip+20).join('.');
+        return {echo:true, request, flow:request ? x+' → '+y : y+' → '+x,
+          id:be(a,icmp+4), sequence:be(a,icmp+6)};
+      }
       if (be(a, offset) !== 0x888e) return;
       body = a.subarray(offset + 2);
     } else if (link === 105 && a.length >= 24 && !(a[1] & 0x40)) {
@@ -88,6 +98,25 @@ const WbsCapture = (() => {
       (code <= 2 ? (body[8] === 13 ? ' EAP-TLS (13)' : ' type ' + body[8]) : '')};
   }
 
+  // Require opposite directions on the same link, matching token and a bounded time window.
+  function correlate(rows) {
+    const pending = new Map();
+    for (const e of rows) {
+      const match = /^(11k · Neighbor|11v · BTM|EAP) (Request|Response)$/.exec(e.name);
+      if (!match || (match[1] === 'EAP' && !e.detail.endsWith('EAP-TLS (13)'))) continue;
+      const request = match[2] === 'Request';
+      const key = [match[1], e.ap, request ? e.src : e.dst, request ? e.dst : e.src,
+        e.detail.split(' ')[0]].join('/');
+      if (request) pending.set(key,e);
+      else {
+        const first = pending.get(key);
+        if (!first || e.time < first.time || e.time-first.time > 10) continue;
+        e.pair = '#' + first.frame + ' → #' + e.frame + ' · ' + Math.round(1000*(e.time-first.time)) + ' ms';
+        pending.delete(key);
+      }
+    }
+  }
+
   function parse(buffer) {
     const n = buffer.byteLength;
     if (n < 12 || n > limit) throw Error('size');
@@ -95,13 +124,32 @@ const WbsCapture = (() => {
     let little = true, count = 0, skipped = 0, truncated = false;
     const word = i => view.getUint32(i, little);
     const half = i => view.getUint16(i, little);
-    const rows = [], seen = new Set();
+    const rows = [], seen = new Set(), flows = new Map();
     function read(link, offset, size, end, time) {
       if (offset + size > end || ++count > 300000) throw Error('length');
       if (![1,105,127].includes(link)) { skipped++; return; }
       if (rows.length >= 5000) { truncated = true; return; }
       const e = packet(link, new Uint8Array(buffer, offset, size));
       if (!e) return;
+      if (e.echo) {
+        const key = e.flow + ' · ID ' + e.id;
+        if (!flows.has(key)) {
+          if (!e.request || flows.size >= 128) return;
+          flows.set(key,{pending:new Map(), sent:0, replies:0, gap:null, last:null});
+        }
+        const f = flows.get(key);
+        if (e.request) {
+          f.sent++;
+          f.pending.set(e.sequence,time);
+        } else if (f.pending.has(e.sequence) && time >= f.pending.get(e.sequence)) {
+          f.replies++;
+          f.pending.delete(e.sequence);
+          if (f.last != null && time >= f.last)
+            f.gap = Math.max(f.gap || 0, Math.round(1000*(time-f.last)));
+          f.last = time;
+        }
+        return;
+      }
       if (e.name === 'Beacon' || e.name === 'Probe Response') {
         const key = e.ap + e.name + e.detail;
         if (seen.has(key)) return;
@@ -152,7 +200,9 @@ const WbsCapture = (() => {
         i += 16 + size;
       }
     }
-    return {count, skipped, truncated, rows};
+    correlate(rows);
+    const probes = Array.from(flows, ([flow,f])=>({flow,sent:f.sent,replies:f.replies,gap:f.gap}));
+    return {count, skipped, truncated, rows, probes};
   }
   return {parse, limit};
 })();

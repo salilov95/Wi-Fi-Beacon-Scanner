@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0-beta.1] - 2026-12-18
+
+### Added
+- AP tests for selected BSSIDs, raw IE evidence and cross-BSSID checks.
+- Windows roaming metrics, WLAN profile inspection and offline PCAP/PCAPNG event analysis.
+- Extended Beacon details for operating classes, EIRP, RM flags, WMM and MU-EDCA.
+
 ## [2.1.0] - 2026-12-17
 
 ### Changed
@@ -207,6 +214,7 @@ reference scans in `contract/`.
   HTML/CSV/JSON reports, color themes.
 
 [Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
+[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...feature/ap-validation
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0

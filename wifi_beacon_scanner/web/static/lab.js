@@ -107,7 +107,10 @@ const WbsLab = (() => {
     const top = '<div class="lab"><div class="toolbar"><b>'+esc(b?.ssid || '—')+'</b><span class="mono mut">'+
       esc(b?.bssid)+'</span><span class="grow"></span>'+btn('copy',L('Копировать результат','Copy result'))+
       '</div><div class="toolbar"><span class="seg">'+titles.map((x,i)=>btn(i,x,i===page)).join('')+'</span></div>';
-    const key = x => (x.ie_tree || []).find(ie=>ie.id===0)?.hex || x.ssid;
+    const key = x => {
+      const raw = (x.ie_tree || []).find(ie=>ie.id===0)?.hex;
+      return raw ? 'hex:'+raw : 'text:'+x.ssid;
+    };
     const group = !b ? [] : b.hidden ? [b] : S.data.bss.filter(x => !x.hidden && key(x)===key(b));
     const sessions = !b || b.hidden ? [] : (S.data.sessions?.sessions || []).filter(s=>s.ssid===b.ssid);
     const empty = msg(L('Нет наблюдений для этой сети.','No observations for this network.'));
@@ -124,7 +127,7 @@ const WbsLab = (() => {
           ['Neighbor Report','70 · B0 & 02',yes(x.nr),70],['Mobility Domain','54 · LE',x.domain||'—',54],
           ['FT over DS','54 · B2 & 01',yes(x.ds),54],['AKM','48',x.akm||'—',48],
           ['BSS Transition','127 · B2 & 08',yes(x.btm),127],['Operating Class','59',x.op,59],
-          ['Country','7',b.country,7]].map(([k,i,v,id])=>[k,i,v,b.ie_tree.find(t=>t.id===id)?.hex])) +
+          ['Country','7',b.country,7]].map(([k,i,v,id])=>[k,i,v,(b.ie_tree||[]).find(t=>t.id===id)?.hex])) +
         msg(L('Расширенные поля RM, EIRP и EDCA доступны на вкладке Beacon.','See Beacon for RM, EIRP and EDCA fields.'));
     } else if (page === 1) {
       const rows = group.map(audit);
@@ -145,6 +148,12 @@ const WbsLab = (() => {
           ['Max · ms',m.max],[L('Среднее · мс','Mean · ms'),m.mean],['A → B → A ≤ 30 s',m.returns]]) +
         (ss.length ? table([L('Время','Time'),'From','To','Assoc ms','Auth ms','Total ms','Result'],
           ss.slice(-100).reverse().map(s=>[clock(s.t_start),s.bssid_from,s.bssid,s.assoc_ms,s.auth_ms,s.total_ms,s.result])) : empty);
+      body += btn('pcap',L('Загрузить ICMP из PCAP','Load ICMP from PCAP')) +
+        msg(L('Весь файл · Ethernet IPv4. Ответы сопоставлены по IP, ID и номеру. Интервал между ответами включает период отправки. Пропуски захвата влияют на результат.',
+          'Entire file · Ethernet IPv4. Replies matched by IP, ID and sequence. Reply gaps include the probe period. Capture loss affects results.'));
+      if (cap) body += cap.probes.length ? table(['ICMP', 'Echo', 'Reply', L('Без ответа','Unanswered'), L('Макс. интервал, мс','Max gap, ms')],
+        cap.probes.map(f=>[f.flow,f.sent,f.replies,f.sent-f.replies,f.gap])) : empty;
+      if (cap?.truncated) body += msg(L('Неполная выборка.','Partial capture.'));
     } else if (page === 3) {
       body = btn('xml',L('Профиль WLAN · XML','WLAN profile · XML')) + btn('clear',L('Очистить импорт','Clear imports'));
       if (prof && prof.ssid===b.ssid && !b.hidden) body += table(['SSID','EAP','Auth','Source','PerformServerValidation',
@@ -165,15 +174,17 @@ const WbsLab = (() => {
       if (cap) {
         const ids = new Set(group.map(x=>x.bssid.toLowerCase()));
         const rows = cap.rows.filter(e=>all || !b || ids.has(e.ap) || ids.has(e.src) || ids.has(e.dst));
-        body += cards([[L('Кадры','Frames'),cap.count],[L('События в выборке','Filtered events'),rows.length],
+        const pairs = name => rows.filter(e=>e.pair && e.name.startsWith(name)).length;
+        body += cards([['11k · Req ↔ Resp',pairs('11k')],['11v · Req ↔ Resp',pairs('11v')],
+          ['EAP-TLS · Req ↔ Resp',pairs('EAP')],[L('Кадры','Frames'),cap.count],[L('События в выборке','Filtered events'),rows.length],
           [L('Формат пропущен','Unsupported frames'),cap.skipped]]) +
           (cap.truncated?msg(L('Лимит 5000 событий.','5000 event limit.')):'') +
           btn('scope',all||!b?L('Весь файл','Entire file'):L('BSSID сети','Network BSSIDs'),true);
         if (offset >= rows.length) offset = 0;
         if (offset) body += btn('prev','←');
         if (rows.length > offset+100) body += btn('next','→');
-        body += rows.length ? table(['#','Time','Source','Destination','Frame','Details'],
-          rows.slice(offset,offset+100).map(e=>[e.frame,clock(e.time),e.src,e.dst,e.name,e.detail])) : empty;
+        body += rows.length ? table(['#','Time','Source','Destination','Frame','Details',L('Обмен','Exchange')],
+          rows.slice(offset,offset+100).map(e=>[e.frame,clock(e.time),e.src,e.dst,e.name,e.detail,e.pair])) : empty;
       }
     }
     return top + (error ? '<p class="bad">'+esc(error)+'</p>' : '') + body + '</div>';
@@ -194,6 +205,7 @@ const WbsLab = (() => {
         if (!f) return;
         const ticket = ++serial;
         try {
+          page = id==='xml' ? 3 : page;
           if (id==='xml') {
             prof = undefined;
             if (f.size > 1048576) throw Error('size');

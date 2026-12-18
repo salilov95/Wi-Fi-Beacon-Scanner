@@ -6,6 +6,13 @@
 
 ## [Не выпущено]
 
+## [2.2.0-beta.1] - 2026-12-18
+
+### Добавлено
+- Вкладка «Испытания» с разбором IE и сравнением BSSID одной сети.
+- Статистика роуминга Windows, проверка профиля WLAN и анализ событий PCAP/PCAPNG.
+- В Beacon появились классы каналов, EIRP, флаги RM, WMM и MU-EDCA.
+
 ## [2.1.0] - 2026-12-17
 
 ### Изменено
@@ -206,6 +213,7 @@
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
 [Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
+[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...feature/ap-validation
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0
