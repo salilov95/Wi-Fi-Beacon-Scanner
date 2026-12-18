@@ -13,6 +13,7 @@ const WbsEap = (() => {
   };
 
   function collect(log, ssid) {
+    let restartEvents = 0;
     const attempts = [], links = new Map(), pending = new Map(), complete = new Map();
     const events = (log?.events || []).filter(e => Number.isFinite(e.t) && e.t > 0).reverse().sort((a,b)=>a.t-b.t);
     const successes = events.filter(e=>e.id===12012);
@@ -38,13 +39,15 @@ const WbsEap = (() => {
         const row = {start:e.t, cid, restarts:[], status:'open', link:links.get(key)};
         links.delete(key);
         const method = Number(d.EapType ?? d.EAPType);
-        if (method === 13 && Number(d.VendorID || 0) === 0) attempts.push(row);
+        row.method = Number(d.VendorID || 0) === 0 ? method : null;
+        if (row.method === 13) attempts.push(row);
         pending.set(key,row);
       } else if (id === 12014 || id === 12012 || id === 12013) {
         const row = pending.get(key);
+        const method = Number(d.EapType ?? d.EAPType ?? row?.method);
+        if (id === 12014 && method === 13 && Number(d.VendorID || 0) === 0) restartEvents++;
         if (!row || e.t - row.start > 300) continue;
-        const method = Number(d.EapType ?? d.EAPType ?? 13);
-        if (method !== 13) { pending.delete(key); continue; }
+        if (method !== 13 || Number(d.VendorID || 0) !== 0) { pending.delete(key); continue; }
         if (id === 12014) {
           row.restarts.push(e.t);
           continue;
@@ -70,8 +73,9 @@ const WbsEap = (() => {
     }
     const times = attempts.filter(x=>x.status==='ok').map(x=>x.duration).sort((a,b)=>a-b);
     const failed = attempts.filter(x=>x.status==='fail').length;
+    const paired = attempts.reduce((n,x)=>n+x.restarts.length,0);
     return {rows:attempts.reverse(), ok:times.length, failed, open:attempts.length-times.length-failed,
-      restarts:attempts.reduce((n,x)=>n+x.restarts.length,0),
+      restarts:restartEvents, unpaired:restartEvents-paired,
       mean:times.length ? Math.round(times.reduce((a,b)=>a+b,0)/times.length) : null,
       p95:times[Math.ceil(times.length*.95)-1] ?? null};
   }
@@ -83,7 +87,9 @@ const WbsEap = (() => {
     const a = collect(log, ssid);
     const heading = title + msg(L('Окно журнала, ч · ','Log window, h · ') + (log.hours || '—') +
       L('   /   обновлено ','   /   updated ') + (log.at ? stamp(log.at/1000) : '—'));
-    if (!a.rows.length) return heading + msg(L('В журнале нет начала EAP 13 для выбранного SSID.',
+    const unmatched = a.unpaired ? msg(L('Перезапуски 12014 без однозначной связи со стартом (включены в общий счётчик) · ',
+      'Restarts without a matching start (included in the total) · ')+a.unpaired) : '';
+    if (!a.rows.length) return heading + unmatched + msg(L('В журнале нет начала EAP 13 для выбранного SSID.',
       'No EAP 13 start for this SSID in the log.'));
     const labels = {ok:L('Успех','Success'),fail:L('Отказ','Failure'),open:L('Нет итога','Incomplete')};
     const last = a.rows[0];
@@ -97,7 +103,7 @@ const WbsEap = (() => {
     return heading + cards([[L('Успех','Succeeded'),a.ok],[L('Отказ','Failed'),a.failed],
       [L('Без итога','Incomplete'),a.open],[L('Перезапуски','Restarts'),a.restarts],
       [L('Среднее · мс','Mean · ms'),a.mean],['P95 · ms (n='+a.ok+')',a.p95]]) +
-      msg(L('Длительность 802.1X от 12011 до 12012 или 12013, включая перезапуски. Среднее и P95 только для успешных попыток.',
+      unmatched + msg(L('Длительность 802.1X от 12011 до 12012 или 12013, включая перезапуски. Среднее и P95 только для успешных попыток.',
         '802.1X duration from 12011 to 12012 or 12013 includes restarts. Mean and P95 cover successful attempts only.')) +
       table([L('Начало','Start'),'ConnectionId','802.1X','12014','EAP · ms','8000 → 8001 · ms','RasTls 100 ±1 s'],
         a.rows.map(r=>[stamp(r.start),r.cid||'—',labels[r.status],r.restarts.length,r.duration,r.total,r.ras?stamp(r.ras):null])) +
