@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export all five AP tests views as a self-contained HTML report with A4 print styles.
 - Reconstruct EAP-TLS attempts from WLAN-AutoConfig, including restarts and incomplete attempts. Windows can also flag nearby RasTls 100 events by time.
 
+### Fixed
+- Wait for the PDF when Edge hands printing to a child process and exits early.
+
 ## [2.2.0-beta.1] - 2026-12-18
 
 ### Added

@@ -169,7 +169,9 @@ pub fn tls_times(hours: f64) -> Option<Vec<f64>> {
 
 fn read_channel(hours: f64, limit: usize, channel: &str, provider: &str, filter: &str) -> Result<Vec<Value>, String> {
     let ms = (hours * 3600.0 * 1000.0) as i64;
-    let query = wide(&format!("*[System[{filter}TimeCreated[timediff(@SystemTime) <= {ms}]]]"));
+    let query = wide(&format!(
+        "*[System[{filter}TimeCreated[timediff(@SystemTime) <= {ms}]]]"
+    ));
     let path = wide(channel);
     let q = unsafe {
         EvtQuery(

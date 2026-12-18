@@ -31,6 +31,31 @@ except ImportError:  # pragma: no cover
 CHROME = next(iter(glob.glob("/opt/pw-browsers/chromium-*/chrome-linux/chrome")), None) or shutil.which("chromium")
 
 
+class DelegatedPrintTests(unittest.TestCase):
+    def test_completed_launcher_before_output(self):
+        content = b"%PDF-1.7" + b" " * 120 + b"%%EOF"
+
+        def launch(cmd, **kwargs):
+            path = next(x.split("=", 1)[1] for x in cmd if x.startswith("--print-to-pdf="))
+            proc = mock.Mock(returncode=0)
+            calls = 0
+
+            def poll():
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    with open(path, "wb") as out:
+                        out.write(content)
+                return 0
+
+            proc.poll.side_effect = poll
+            return proc
+
+        with mock.patch.object(pdf, "find_browser", return_value="edge"), \
+                mock.patch.object(pdf.subprocess, "Popen", side_effect=launch):
+            self.assertEqual(pdf.html_to_pdf("<p>Test</p>", timeout=4), content)
+
+
 @unittest.skipIf(openpyxl is None, "нужен openpyxl для проверки")
 class XlsxTests(unittest.TestCase):
     def test_writer_roundtrip_and_hostile_text(self):

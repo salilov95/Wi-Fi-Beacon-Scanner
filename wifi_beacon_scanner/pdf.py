@@ -142,6 +142,7 @@ def html_to_pdf(html: str, timeout: float = 60.0) -> bytes:
             cmd.insert(1, "--no-sandbox")    # только Linux под root (контейнер с тестами); на Windows песочница остаётся
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}     # CREATE_NO_WINDOW
         err_path = os.path.join(d, "browser.log")
+        launcher_exit = None
         with open(err_path, "wb") as err:
             proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err, stdin=subprocess.DEVNULL, **kw)
             t0, last_size, stable_since = time.monotonic(), -1, None
@@ -158,7 +159,11 @@ def html_to_pdf(html: str, timeout: float = 60.0) -> bytes:
                         else:
                             last_size, stable_since = size, None
                     elif exited:
-                        break
+                        # Edge may finish printing in a second process after a clean exit.
+                        if launcher_exit is None:
+                            launcher_exit = time.monotonic()
+                        if proc.returncode != 0 or time.monotonic() - launcher_exit >= 5:
+                            break
                     time.sleep(0.2)
             finally:
                 _kill_tree(proc)
