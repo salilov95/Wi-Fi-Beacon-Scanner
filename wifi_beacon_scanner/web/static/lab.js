@@ -105,9 +105,27 @@ const WbsLab = (() => {
     const tls = type === '13' ? one(host,'Config') : null;
     return {ssid, type, auth:value(doc,'authMode'), validation:value(tls,'PerformServerValidation'),
       names:value(tls,'ServerNames'), match:value(tls,'AcceptServerName'),
-      roots:tls?.getElementsByTagNameNS('*','TrustedRootCA').length,
+      roots:tls ? Array.from(tls.getElementsByTagNameNS('*','TrustedRootCA')).filter(x=>x.textContent.trim()).length : null,
       prompt:value(tls,'DisableUserPromptForServerValidation'),
       source:one(tls,'SmartCard') ? 'SmartCard' : one(tls,'CertificateStore') ? 'CertificateStore' : null};
+  }
+
+  // Missing values are policy-dependent. Only an explicit false disables validation.
+  function trustNotes(p) {
+    if (p.type !== '13') return [];
+    const disabled = x => /^(false|0)$/i.test(x);
+    if (disabled(p.validation)) return [L(
+      'Проверка сертификата сервера отключена. Клиент не проверяет подлинность сервера EAP. Сверь доверенный УЦ и допустимые имена с администратором.',
+      'Server certificate validation is disabled. The client cannot verify the EAP server. Confirm the trusted CA and expected server names with the administrator.')];
+    const notes = [];
+    if (!/^(true|1)$/i.test(p.validation))
+      notes.push(L('Проверка сервера не указана явно. Сверь действующую политику Windows.',
+        'Server validation is unspecified. Check the effective Windows policy.'));
+    if (!p.names || disabled(p.match))
+      notes.push(L('Проверь ограничения на имена серверов EAP.', 'Review the allowed EAP server names.'));
+    if (!p.roots) notes.push(L('В профиле не указан корневой УЦ. Проверь область доверия Windows.',
+      'No root CA specified in the profile. Check the Windows trust policy.'));
+    return notes;
   }
 
   let page = 0, cap, prof, error = '', serial = 0, offset = 0, all = false;
@@ -178,7 +196,8 @@ const WbsLab = (() => {
       if (cap?.truncated) body += msg(L('Неполная выборка.','Partial capture.'));
     } else if (page === 3) {
       body = btn('xml',L('Профиль WLAN · XML','WLAN profile · XML')) + btn('clear',L('Очистить импорт','Clear imports'));
-      if (prof && prof.ssid===b.ssid && !b.hidden) body += table(['SSID','EAP','Auth','Source','PerformServerValidation',
+      if (prof && prof.ssid===b.ssid && !b.hidden) body +=
+        trustNotes(prof).map(note=>'<p class="labwarn">'+esc(note)+'</p>').join('') + table(['SSID','EAP','Auth','Source','PerformServerValidation',
         'AcceptServerName','ServerNames','TrustedRootCA ×','DisableUserPrompt'],[[prof.ssid,prof.type,prof.auth,prof.source,
         prof.validation,prof.match,prof.names,prof.roots,prof.prompt]]);
       else if (prof) body += msg(L('SSID профиля отличается или скрыт.','Different or hidden profile SSID.'));
@@ -250,6 +269,6 @@ const WbsLab = (() => {
     } else page = Number(id);
     refresh();
   }
-  return {render, action, explain, audit, metrics, profile};
+  return {render, action, explain, audit, metrics, profile, trustNotes};
 })();
 if (typeof module !== 'undefined') module.exports = WbsLab;

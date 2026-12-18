@@ -2,6 +2,12 @@
 const assert = require('node:assert/strict');
 const lab = require('../wifi_beacon_scanner/web/static/lab.js');
 const {parse} = require('../wifi_beacon_scanner/web/static/cap.js');
+const valid = {type:'13',validation:'true',names:'radius.example.org',match:'true',roots:1};
+assert.deepEqual(lab.trustNotes(valid),[]);
+assert.match(lab.trustNotes({...valid,validation:'false'})[0],/отключена/);
+assert.match(lab.trustNotes({...valid,validation:'0'})[0],/отключена/);
+assert.doesNotMatch(lab.trustNotes({type:'13'})[0],/отключена/);
+assert.deepEqual(lab.trustNotes({type:'25'}),[]);
 const ie = (id,hex) => ({id,hex,len:hex.split(' ').length,fields:[]});
 const row = {band:'5',channel:161,width:20,akm:['FT-802.1X'],ie_tree:[
   ie(59,'76 00'),ie(54,'34 12 01'),ie(70,'02 00 00 00 00'),ie(127,'00 00 08')]};
