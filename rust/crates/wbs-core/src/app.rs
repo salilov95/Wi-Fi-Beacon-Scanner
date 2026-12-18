@@ -42,6 +42,8 @@ pub const LOCATION_HINT: &str =
 расположению». Скан повторится сам.";
 
 const INDEX_HTML: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/index.html");
+const CAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/cap.js");
+const LAB_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/lab.js");
 const APP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.js");
 const I18N_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/i18n.js");
 const APP_CSS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.css");
@@ -1057,6 +1059,8 @@ impl App {
                 );
                 Reply::new(200, "text/html; charset=utf-8", html.into_bytes())
             }
+            "/cap.js" => Reply::new(200, "text/javascript; charset=utf-8", CAP_JS.to_vec()),
+            "/lab.js" => Reply::new(200, "text/javascript; charset=utf-8", LAB_JS.to_vec()),
             "/app.js" => Reply::new(200, "text/javascript; charset=utf-8", APP_JS.to_vec()),
             "/i18n.js" => Reply::new(200, "text/javascript; charset=utf-8", I18N_JS.to_vec()),
             "/app.css" => Reply::new(200, "text/css; charset=utf-8", APP_CSS.to_vec()),

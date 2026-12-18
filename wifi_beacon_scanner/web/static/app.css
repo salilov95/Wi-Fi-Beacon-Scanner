@@ -478,3 +478,14 @@ html:is([data-theme=light],[data-theme=dark]) .filters{
   #q{width:100%}
   #strip .it>.mut:last-child{max-width:40vw}
 }
+
+[data-tab=lab]{--icon:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'><path d='M8 3h8M10 3v6L3 20h18L14 9V3M7 14h10'/></svg>")}
+.lab .seg{flex-wrap:wrap}
+.labcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0}
+.labcards div{background:var(--surface2);color:var(--mut);padding:10px 14px;border:1px solid var(--line);border-radius:8px}
+.labcards b{display:block;color:var(--accent);font-size:1.28em}
+.labscroll{overflow:auto;margin-top:10px}
+.labscroll table{width:100%;border-collapse:collapse;white-space:nowrap;table-layout:auto}
+.labscroll td,.labscroll th{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
+.labscroll th{background:var(--surface2);color:var(--mut)}
+.labscroll tr:hover{background:var(--sel)}

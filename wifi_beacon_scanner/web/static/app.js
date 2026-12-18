@@ -109,7 +109,7 @@ async function api(path, body, raw) {
 
 // ---------- состояние ----------
 const OPEN_IE = [45, 48, 61, 191, 192, 255];   // какие IE раскрыты по умолчанию
-const TABS = ['channels', 'overview', 'util', 'signal', 'conn', 'survey', 'findings', 'beacon', 'sessions', 'winlog', 'compare'];
+const TABS = ['channels', 'overview', 'util', 'signal', 'conn', 'survey', 'findings', 'beacon', 'sessions', 'winlog', 'compare', 'lab'];
 const S = {
   data: null, sort: {k: 'rssi', dir: -1}, q: '', onlyFocus: false, minRssi: -200, sec: '', std: [], stdMode: 'all',
   bands: {'2.4': true, '5': true, '6': true}, collapsed: new Set(),
@@ -1034,7 +1034,7 @@ async function loadWinlog(hours, silent) {
   const bad = (S.winlog.events || []).filter((e) => wlBad(e) && e.t > Date.now() / 1000 - 86400).length;
   $('cntWl').textContent = bad || '';
   $('cntWl').title = bad ? T('ошибок за сутки: {n}', {n: bad}) : '';
-  if (S.tab === 'winlog' || (S.tab === 'sessions' && S.sesSel != null)) renderPanel();
+  if (S.tab === 'lab' || S.tab === 'winlog' || (S.tab === 'sessions' && S.sesSel != null)) renderPanel();
 }
 
 function winlogCsv() {
@@ -1362,7 +1362,7 @@ function renderFindings() {
 function renderBeacon() {
   const b = S.data.bss.find((x) => x.bssid === S.sel);
   if (!b) return `<p class="mut">${T('Выбери строку в таблице: здесь появятся все поля beacon с расшифровкой.')}</p>`;
-  const tree = b.ie_tree || [];
+  const tree = (b.ie_tree || []).map(WbsLab.explain);
   if (S.ieFor !== b.bssid || !S.ieOpen) {
     S.ieFor = b.bssid;
     S.ieOpen = new Set(tree.map((ie, i) => (OPEN_IE.includes(ie.id) ? i : -1)).filter((i) => i >= 0));
@@ -1404,7 +1404,7 @@ function renderBeacon() {
 function beaconText(b) {
   const lines = [`${b.ssid}  ${b.bssid}  ${b.band} GHz ch ${b.channel} ${b.width} MHz  ${b.rssi} dBm  ${b.security}`,
     b.rate == null ? '' : `max: ${b.phy} MCS ${b.mcs} x${b.nss}, ${b.rate} Mbit/s`, ''];
-  for (const ie of b.ie_tree || []) {
+  for (const ie of (b.ie_tree || []).map(WbsLab.explain)) {
     lines.push(`[${ie.id}] ${ie.name} (${ie.len})${ie.summary ? ': ' + ie.summary : ''}`);
     for (const [k, v] of ie.fields) lines.push(`    ${k}: ${v}`);
     lines.push(`    hex: ${ie.hex}`);
@@ -1457,12 +1457,12 @@ function renderPanel() {
   $('cntDiff').textContent = diffCount() || '';
   if (S.tab !== 'survey') body.dataset.svKey = '';
   if (S.data && S.tab === 'survey') { renderSurveyPanel(body); return; }
-  if (!S.data || (!S.data.bss.length && !['conn', 'sessions', 'winlog'].includes(S.tab))) {
+  if (!S.data || (!S.data.bss.length && !['conn', 'sessions', 'winlog', 'lab'].includes(S.tab))) {
     body.innerHTML = `<p class="mut">${T('Данных пока нет. Нажми «Сканировать», и здесь появятся графики.')}</p>`;
     return;
   }
   const fn = {channels: renderChannels, overview: renderOverview, util: renderUtil, signal: renderSignal, conn: renderConn, sessions: renderSessions, winlog: renderWinlog,
-    findings: renderFindings, beacon: renderBeacon, compare: renderCompare}[S.tab];
+    findings: renderFindings, beacon: renderBeacon, lab: () => WbsLab.render(S, esc, fmtClock), compare: renderCompare}[S.tab];
   const top = body.scrollTop;
   body.innerHTML = fn();
   body.scrollTop = top;
@@ -1592,7 +1592,7 @@ function handleState(d) {
     d.conn && d.conn.current && d.conn.current.bssid, sv.rev]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
   else if (S.tab === 'conn' && cs && cs.length && cs[cs.length - 1][0] !== S.connT) renderPanel();   // журнал живёт раз в секунду
-  else if (S.tab === 'sessions') {
+  else if (S.tab === 'sessions' || S.tab === 'lab') {
     const ss = d.sessions && d.sessions.sessions, k = ss && ss.length ? ss.length + ':' + JSON.stringify(ss[ss.length - 1]).length : '0';
     if (k !== S.sesKey) { S.sesKey = k; renderPanel(); }
   }
@@ -1889,6 +1889,12 @@ async function init() {
   });
   body.addEventListener('click', (e) => {
     const t = e.target;
+    const lab = t.closest('[data-lab]');
+    if (lab) {
+      if (lab.dataset.lab === 'copy') copyText(body.querySelector('.lab').innerText, T('Испытания'));
+      else WbsLab.action(lab.dataset.lab, renderPanel);
+      return;
+    }
     const cb = t.closest('[data-cb]');
     if (cb) { S.cb = cb.dataset.cb; renderPanel(); return; }
     const sgc = t.closest('[data-sigcolor]');

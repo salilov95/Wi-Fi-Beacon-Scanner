@@ -1,0 +1,221 @@
+'use strict';
+// Consume the public row contract. Shared by Tauri and the reference web server.
+const WbsLab = (() => {
+  const L = (ru, en) => typeof LANG !== 'undefined' && LANG === 'en' ? en : ru;
+  const bytes = ie => {
+    const s = ie.hex.replace(/\s/g, '');
+    return /^(?:[\da-f]{2})+$/i.test(s) && s.length === ie.len * 2 ?
+      s.match(/../g).map(x => parseInt(x, 16)) : [];
+  };
+  const bits = a => a.flatMap((x, i) => Array.from({length: 8}, (_, k) => i * 8 + k)
+    .filter(n => x & (1 << (n % 8))));
+  const rm = ['Link measurement','Neighbor Report','Parallel','Repeated','Beacon passive',
+    'Beacon active','Beacon table','Beacon reporting conditions','Frame','Channel load','Noise histogram',
+    'Statistics','LCI','LCI azimuth','Transmit stream/category','Triggered transmit stream/category'];
+  const names = {59: 'Supported Operating Classes', 195: 'Transmit Power Envelope'};
+  function explain(ie) {
+    const a = bytes(ie);
+    const fields = ie.fields.slice();
+    let name = names[ie.id] || ie.name;
+    if (ie.id === 59 && a.length) {
+      fields.push(['Current operating class', a[0]], ['List (raw)', a.slice(1).join(' ') || '—']);
+    }
+    if (ie.id === 195 && a.length > 1 && (a[0] >> 3 & 7) === 0 && (a[0] & 7) < 4) {
+      for (let j = 0; j <= (a[0] & 7) && j + 1 < a.length; j++)
+        fields.push(['Local EIRP · ' + (20 << j) + ' MHz', ((a[j + 1] << 24) >> 24) / 2 + ' dBm']);
+    }
+    if (ie.id === 70 && a.length === 5) {
+      fields.push(['RM · bits 0–39 (LSB first)', a.map(x => x.toString(2).padStart(8,'0').split('').reverse().join('')).join(' ')]);
+      fields.push(['RM · 1', bits(a).map(i => i + (rm[i] ? ' ' + rm[i] : '')).join(', ') || '—']);
+    }
+    if (ie.id === 127) fields.push(['Extended · 1', bits(a).join(', ') || '—']);
+    const mu = ie.id === 255 && a[0] === 38 && a.length === 14;
+    const wmm = ie.id === 221 && a.length === 24 && a.slice(0,6).join() === '0,80,242,2,1,1';
+    if (mu || wmm) {
+      if (mu) name = 'MU-EDCA Parameter Set';
+      for (let i = mu ? 2 : 8; i < a.length; i += mu ? 3 : 4) {
+        const ac = ['BE','BK','VI','VO'][(a[i] >> 5) & 3];
+        const tail = mu ? 'Timer ' + a[i+2] + ' × 8 TU' : 'TXOP ' + (a[i+2]+256*a[i+3]) + ' × 32 µs';
+        fields.push([ac, 'AIFSN ' + (a[i]&15) + ' · ACM ' + ((a[i]>>4)&1) +
+          ' · ECW ' + (a[i+1]&15) + '/' + (a[i+1]>>4) + ' · ' + tail]);
+      }
+    }
+    return {...ie, name, fields};
+  }
+
+  function audit(b) {
+    const get = id => bytes((b.ie_tree || []).find(x => x.id === id) || {hex:''});
+    const md = get(54), r = get(70), v = get(127), op = get(59)[0], ht = get(61);
+    const domain = md.length === 3 ? '0x' + (md[0] + md[1]*256).toString(16).padStart(4,'0') : '';
+    const akm = [...(b.akm || [])].sort().join(', ');
+    const ft = (b.akm || []).some(x => x.startsWith('FT-'));
+    const issues = [];
+    if (!!domain !== ft) issues.push('MDIE ↔ FT AKM');
+    if (ht.length === 22 && ht[0] !== b.channel) issues.push('HT ' + ht[0] + ' ↔ ch ' + b.channel);
+    // Only check global 5 GHz 20 MHz classes with unambiguous channel sets.
+    const ranges = {115:[36,48],118:[52,64],121:[100,144],124:[149,161],125:[149,177]};
+    if (String(b.band) === '5' && ranges[op]) {
+      const [min,max] = ranges[op];
+      if (b.channel < min || b.channel > max || (b.channel - min) % 4 || b.width !== 20)
+        issues.push('Global class ' + op + ' ↔ ch ' + b.channel + ' / ' + b.width + ' MHz');
+    }
+    return {b, domain, akm, op, issues, ft: !!domain && ft, ds: domain ? !!(md[2]&1) : null,
+      nr: r.length === 5 ? !!(r[0]&2) : null, btm: v.length >= 3 ? !!(v[2]&8) : null,
+      country: get(7).join(' '), security:b.security, pmf:b.pmf, beacon:b.beacon, ciphers:b.ciphers};
+  }
+  function metrics(ss) {
+    const ok = ss.filter(s => s.result === 'ok');
+    const times = ok.map(s => s.total_ms).filter(x => Number.isFinite(x) && x >= 0).sort((a,b) => a-b);
+    const returns = ss.filter((s,i) => {
+      const p = ss[i-1];
+      return p && p.result === 'ok' && s.result === 'ok' && s.bssid && s.bssid_from &&
+        s.bssid !== s.bssid_from && s.bssid === p.bssid_from && s.bssid_from === p.bssid &&
+        s.t_start >= p.t_start && s.t_start - p.t_start <= 30;
+    }).length;
+    return {ok:ok.length, returns, n:times.length, p95:times[Math.ceil(times.length*.95)-1],
+      max:times.at(-1), mean:times.length ? Math.round(times.reduce((a,b) => a+b,0)/times.length) : null};
+  }
+  function profile(xml) {
+    if (/<!DOCTYPE/i.test(xml)) throw Error('doctype');
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const one = (el, tag) => el?.getElementsByTagNameNS('*',tag)[0];
+    const value = (el, tag) => one(el,tag)?.textContent.trim();
+    const host = one(doc,'EapHostConfig'), method = one(host,'EapMethod');
+    const type = value(method,'Type'), ssid = value(one(doc,'SSID'),'name');
+    if (doc.documentElement.localName !== 'WLANProfile' || !ssid || !type) throw Error('profile');
+    const tls = type === '13' ? one(host,'Config') : null;
+    return {ssid, type, auth:value(doc,'authMode'), validation:value(tls,'PerformServerValidation'),
+      names:value(tls,'ServerNames'), match:value(tls,'AcceptServerName'),
+      roots:tls?.getElementsByTagNameNS('*','TrustedRootCA').length,
+      prompt:value(tls,'DisableUserPromptForServerValidation'),
+      source:one(tls,'SmartCard') ? 'SmartCard' : one(tls,'CertificateStore') ? 'CertificateStore' : null};
+  }
+
+  let page = 0, cap, prof, error = '', serial = 0, offset = 0, all = false;
+  function render(S, esc, clock) {
+    const b = S.data.bss.find(x => x.bssid === S.sel);
+    const table = (head, rows) => '<div class="labscroll"><table><thead><tr>' +
+      head.map(h => '<th>'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' +
+      rows.map(row => '<tr>'+row.map(x => '<td>'+esc(x ?? '—')+'</td>').join('')+'</tr>').join('') +
+      '</tbody></table></div>';
+    const msg = x => '<p class="mut">'+esc(x)+'</p>';
+    const btn = (id, label, active) => '<button type="button" class="small '+(active?'on':'')+
+      '" data-lab="'+id+'">'+esc(label)+'</button>';
+    const yes = x => x == null ? '—' : x ? L('Да','Yes') : L('Нет','No');
+    const titles = [L('Возможности AP','AP capabilities'),L('Аудит сети','Network audit'),
+      L('Роуминг','Roaming'),'Enterprise',L('Протоколы','Protocols')];
+    const top = '<div class="lab"><div class="toolbar"><b>'+esc(b?.ssid || '—')+'</b><span class="mono mut">'+
+      esc(b?.bssid)+'</span><span class="grow"></span>'+btn('copy',L('Копировать результат','Copy result'))+
+      '</div><div class="toolbar"><span class="seg">'+titles.map((x,i)=>btn(i,x,i===page)).join('')+'</span></div>';
+    const key = x => (x.ie_tree || []).find(ie=>ie.id===0)?.hex || x.ssid;
+    const group = !b ? [] : b.hidden ? [b] : S.data.bss.filter(x => !x.hidden && key(x)===key(b));
+    const sessions = !b || b.hidden ? [] : (S.data.sessions?.sessions || []).filter(s=>s.ssid===b.ssid);
+    const empty = msg(L('Нет наблюдений для этой сети.','No observations for this network.'));
+    const evidence = L('Заявлено в Beacon / Probe Response. Прочерк означает, что данных нет.',
+      'Advertised in Beacon / Probe Response. A dash means no evidence.');
+    const cards = values => '<div class="labcards">'+values.map(([k,v])=>'<div>'+esc(k)+'<b>'+esc(v??'—')+'</b></div>').join('')+'</div>';
+    let body = '';
+    if (!b && page !== 4) body = msg(L('Выбери BSSID в таблице.','Select a BSSID in the table.'));
+    else if (page === 0) {
+      const x = audit(b);
+      body = msg(evidence) + cards([['11k · Neighbor Report',yes(x.nr)],['11r · MDIE + FT AKM',yes(x.ft)],
+        ['11v · BTM',yes(x.btm)],['11w · PMF',x.pmf || '—']]) +
+        table([L('Признак','Signal'),'IE',L('Значение','Value'),'HEX'],[
+          ['Neighbor Report','70 · B0 & 02',yes(x.nr),70],['Mobility Domain','54 · LE',x.domain||'—',54],
+          ['FT over DS','54 · B2 & 01',yes(x.ds),54],['AKM','48',x.akm||'—',48],
+          ['BSS Transition','127 · B2 & 08',yes(x.btm),127],['Operating Class','59',x.op,59],
+          ['Country','7',b.country,7]].map(([k,i,v,id])=>[k,i,v,b.ie_tree.find(t=>t.id===id)?.hex])) +
+        msg(L('Расширенные поля RM, EIRP и EDCA доступны на вкладке Beacon.','See Beacon for RM, EIRP and EDCA fields.'));
+    } else if (page === 1) {
+      const rows = group.map(audit);
+      const diffs = ['domain','akm','ds','nr','btm','pmf','country','beacon','security','ciphers']
+        .filter(k=>new Set(rows.map(x=>JSON.stringify(x[k]))).size>1);
+      body = msg(evidence) + table(['BSSID','GHz','ch','MHz','Class','11k','MDID','11r','DS','11v','PMF','AKM','IE 7 · B','TU',L('Проверить','Review')],
+        rows.map(x=>[x.b.bssid,x.b.band,x.b.channel,x.b.width,x.op,yes(x.nr),x.domain||'—',yes(x.ft),yes(x.ds),
+          yes(x.btm),x.pmf,x.akm,x.country?x.country.split(' ').length:null,x.beacon,x.issues.join(' · ')])) +
+        msg(rows.length<2 ? L('Для сравнения нужен второй BSSID.','A second BSSID is needed.') :
+          L('Различия по SSID (проверь границы домена и диапазоны) — ','SSID differences (review domain and bands) — ')+(diffs.join(', ')||'—')) +
+        msg(L('Класс проверяется по глобальной таблице 5 ГГц для 20 МГц. Сверь исходные кадры до вывода об ошибке.',
+          'Class check uses global 5 GHz 20 MHz classes. Verify the original frames before reporting a fault.'));
+    } else if (page === 2) {
+      const ss = sessions.filter(s=>s.kind==='roam'), m = metrics(ss);
+      body = msg(L('Время сессии Windows по SSID. Для проверки FT нужны кадры, для перерыва связи — тестовый трафик.',
+        'Windows session times by SSID. Verify FT with frames and service interruption with traffic.')) +
+        cards([[L('Успех / всего','OK / total'),m.ok+' / '+ss.length],['P95 · ms (n='+m.n+')',m.p95],
+          ['Max · ms',m.max],[L('Среднее · мс','Mean · ms'),m.mean],['A → B → A ≤ 30 s',m.returns]]) +
+        (ss.length ? table([L('Время','Time'),'From','To','Assoc ms','Auth ms','Total ms','Result'],
+          ss.slice(-100).reverse().map(s=>[clock(s.t_start),s.bssid_from,s.bssid,s.assoc_ms,s.auth_ms,s.total_ms,s.result])) : empty);
+    } else if (page === 3) {
+      body = btn('xml',L('Профиль WLAN · XML','WLAN profile · XML')) + btn('clear',L('Очистить импорт','Clear imports'));
+      if (prof && prof.ssid===b.ssid && !b.hidden) body += table(['SSID','EAP','Auth','Source','PerformServerValidation',
+        'AcceptServerName','ServerNames','TrustedRootCA ×','DisableUserPrompt'],[[prof.ssid,prof.type,prof.auth,prof.source,
+        prof.validation,prof.match,prof.names,prof.roots,prof.prompt]]);
+      else if (prof) body += msg(L('SSID профиля отличается или скрыт.','Different or hidden profile SSID.'));
+      body += msg(L('EAP 13 — EAP-TLS. Профиль показывает настройки. Сверь издателя и номер сертификата полной сессии в RADIUS Live Logs.',
+        'EAP 13 is EAP-TLS. The profile shows settings. Match issuer and serial in the full session in RADIUS Live Logs.')) +
+        (sessions.length ? table([L('Время','Time'),'BSSID','EAP','ONEX','Result','WLAN ID ±5 s'],
+          sessions.slice(-50).reverse().map(s=>[clock(s.t_start),s.bssid,s.eap_name||s.eap_type,s.onex_status_ru,s.result,
+          (S.winlog?.events||[]).filter(e=>(e.ssid||e.data?.SSID)===b.ssid && e.t>=s.t_start-5 &&
+            e.t<=(s.t_end||s.t_start)+5).map(e=>e.id).join(', ')||'—'])) : empty);
+    } else {
+      body = btn('pcap',L('Открыть PCAP / PCAPNG','Open PCAP / PCAPNG')) +
+        btn('clear',L('Очистить импорт','Clear imports')) +
+        msg(L('До 32 МиБ. Незашифрованные кадры, без расшифровки. Повторные Beacon и Probe Response с тем же классом и каналом объединены.',
+          'Up to 32 MiB. Clear frames only. Repeated Beacon and Probe Response entries with the same class and channel are grouped.'));
+      if (cap) {
+        const ids = new Set(group.map(x=>x.bssid.toLowerCase()));
+        const rows = cap.rows.filter(e=>all || !b || ids.has(e.ap) || ids.has(e.src) || ids.has(e.dst));
+        body += cards([[L('Кадры','Frames'),cap.count],[L('События в выборке','Filtered events'),rows.length],
+          [L('Формат пропущен','Unsupported frames'),cap.skipped]]) +
+          (cap.truncated?msg(L('Лимит 5000 событий.','5000 event limit.')):'') +
+          btn('scope',all||!b?L('Весь файл','Entire file'):L('BSSID сети','Network BSSIDs'),true);
+        if (offset >= rows.length) offset = 0;
+        if (offset) body += btn('prev','←');
+        if (rows.length > offset+100) body += btn('next','→');
+        body += rows.length ? table(['#','Time','Source','Destination','Frame','Details'],
+          rows.slice(offset,offset+100).map(e=>[e.frame,clock(e.time),e.src,e.dst,e.name,e.detail])) : empty;
+      }
+    }
+    return top + (error ? '<p class="bad">'+esc(error)+'</p>' : '') + body + '</div>';
+  }
+
+  function action(id, refresh) {
+    error = '';
+    if (id === 'clear') { cap = prof = undefined; offset = 0; all = false; serial++; }
+    else if (id === 'scope') { all = !all; offset = 0; }
+    else if (id === 'next') offset += 100;
+    else if (id === 'prev') offset = Math.max(0,offset-100);
+    else if (id === 'xml' || id === 'pcap') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = id==='xml' ? '.xml' : '.pcap,.pcapng,.cap';
+      input.onchange = async () => {
+        const f = input.files[0];
+        if (!f) return;
+        const ticket = ++serial;
+        try {
+          if (id==='xml') {
+            prof = undefined;
+            if (f.size > 1048576) throw Error('size');
+            const a = new Uint8Array(await f.arrayBuffer());
+            if (ticket !== serial) return;
+            prof = profile(new TextDecoder(a[0]===255 || a[1]===0 ? 'utf-16le':'utf-8').decode(a));
+          } else {
+            cap = undefined; offset = 0; all = false;
+            if (f.size > WbsCapture.limit) throw Error('size');
+            const a = await f.arrayBuffer();
+            if (ticket !== serial) return;
+            cap = WbsCapture.parse(a);
+          }
+          error = '';
+        } catch { if (ticket===serial) error = L('Проверь формат и размер файла.','Check file format and size.'); }
+        refresh();
+      };
+      input.click();
+      return;
+    } else page = Number(id);
+    refresh();
+  }
+  return {render, action, explain, audit, metrics, profile};
+})();
+if (typeof module !== 'undefined') module.exports = WbsLab;

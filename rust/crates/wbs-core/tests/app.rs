@@ -104,7 +104,7 @@ fn static_files_and_lang() {
         .standard_headers()
         .iter()
         .any(|(k, v)| *k == "Content-Security-Policy" && v.contains("script-src 'self'")));
-    for p in ["/app.js", "/i18n.js", "/app.css"] {
+    for p in ["/cap.js", "/lab.js", "/app.js", "/i18n.js", "/app.css"] {
         let r = a.handle("GET", p, b"");
         assert_eq!(r.status, 200, "{p}");
         assert!(r.body.len() > 1000, "{p}");

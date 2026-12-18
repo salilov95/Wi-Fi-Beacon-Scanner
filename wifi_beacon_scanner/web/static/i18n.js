@@ -7,6 +7,7 @@ const LANG = document.documentElement.lang === 'en' ? 'en' : 'ru';
 const LOC = LANG === 'en' ? 'en-GB' : 'ru-RU';
 
 const I18N_EN = {
+  'Испытания': 'AP tests',
   // ---- index.html ----
   'Адаптер': 'Adapter', 'Сканировать': 'Scan', 'Авто': 'Auto', 'Интервал автоскана': 'Auto-scan interval',
   '5 с': '5 s', '10 с': '10 s', '30 с': '30 s', '60 с': '60 s', 'Мои SSID': 'My SSIDs', 'Открыть снапшот': 'Open snapshot',
