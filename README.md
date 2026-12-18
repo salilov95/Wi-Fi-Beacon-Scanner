@@ -33,6 +33,8 @@
   <img src="docs/images/en/main.png" alt="Main window: network table and 2.4 GHz channel spectrum">
 </p>
 
+[2.2.0 beta · AP tests and acceptance procedure](docs/en/ap-tests.md)
+
 ## Features
 
 - **Network table** - every access point on 2.4, 5 and 6 GHz: signal and trend, channel and width, security
