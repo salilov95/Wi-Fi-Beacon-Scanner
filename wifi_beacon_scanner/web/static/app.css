@@ -489,3 +489,4 @@ html:is([data-theme=light],[data-theme=dark]) .filters{
 .labscroll td,.labscroll th{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
 .labscroll th{background:var(--surface2);color:var(--mut)}
 .labscroll tr:hover{background:var(--sel)}
+.labwarn{border-left:3px solid var(--mid);padding:7px 12px;color:var(--mid);background:var(--surface2)}

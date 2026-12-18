@@ -29,6 +29,24 @@ const WbsLab = (() => {
       fields.push(['RM · 1', bits(a).map(i => i + (rm[i] ? ' ' + rm[i] : '')).join(', ') || '—']);
     }
     if (ie.id === 127) fields.push(['Extended · 1', bits(a).join(', ') || '—']);
+    // Extension ID, six HE MAC bytes, eleven PHY bytes, then MCS maps.
+    if (ie.id === 255 && a[0] === 35 && a.length >= 22) {
+      const mac = a.slice(1,7), phy = a.slice(7,18);
+      const flags = (label, data, defs) => {
+        for (const [title, i, mask] of defs) {
+          fields.push([label+' · '+title, (data[i]&mask ? '1' : '0') +
+            '  (B'+i+' & 0x'+mask.toString(16).padStart(2,'0')+')']);
+        }
+      };
+      flags('HE MAC',mac,[['TWT requester',0,2],['TWT responder',0,4],['BSR',2,8],
+        ['Broadcast TWT',2,16],['OFDMA random access',3,4],['BQR',4,4]]);
+      flags('HE PHY',phy,[['LDPC',1,32],['LTF / GI 0.8 µs',1,64],
+        ['STBC TX ≤80 MHz',2,4],['STBC RX ≤80 MHz',2,8],['UL MU-MIMO full',2,64],
+        ['UL MU-MIMO partial',2,128],['SU beamformer',3,128],['SU beamformee',4,1],
+        ['MU beamformer',4,2],['PPE thresholds present',6,128],['SU/MU 4×LTF GI 0.8 µs',7,4]]);
+      const dcm = ['—','BPSK','QPSK','16-QAM'];
+      fields.push(['HE PHY · DCM TX / RX',dcm[phy[3]&3]+' / '+dcm[(phy[3]>>3)&3]]);
+    }
     const mu = ie.id === 255 && a[0] === 38 && a.length === 14;
     const wmm = ie.id === 221 && a.length === 24 && a.slice(0,6).join() === '0,80,242,2,1,1';
     if (mu || wmm) {
@@ -40,7 +58,8 @@ const WbsLab = (() => {
           ' · ECW ' + (a[i+1]&15) + '/' + (a[i+1]>>4) + ' · ' + tail]);
       }
     }
-    return {...ie, name, fields};
+    const summary = mu ? 'BE / BK / VI / VO' : ie.id === 59 && a.length ? 'Class '+a[0] : ie.summary;
+    return {...ie, name, fields, summary};
   }
 
   function audit(b) {
@@ -133,7 +152,10 @@ const WbsLab = (() => {
       const rows = group.map(audit);
       const diffs = ['domain','akm','ds','nr','btm','pmf','country','beacon','security','ciphers']
         .filter(k=>new Set(rows.map(x=>JSON.stringify(x[k]))).size>1);
-      body = msg(evidence) + table(['BSSID','GHz','ch','MHz','Class','11k','MDID','11r','DS','11v','PMF','AKM','IE 7 · B','TU',L('Проверить','Review')],
+      const warnings = rows.filter(x=>x.issues.length);
+      const check = warnings.map(x=>'<p class="labwarn"><b>'+esc(x.b.bssid)+'</b> · '+
+        esc(x.issues.join(' · '))+'</p>').join('');
+      body = msg(evidence) + check + table(['BSSID','GHz','ch','MHz','Class','11k','MDID','11r','DS','11v','PMF','AKM','IE 7 · B','TU',L('Проверить','Review')],
         rows.map(x=>[x.b.bssid,x.b.band,x.b.channel,x.b.width,x.op,yes(x.nr),x.domain||'—',yes(x.ft),yes(x.ds),
           yes(x.btm),x.pmf,x.akm,x.country?x.country.split(' ').length:null,x.beacon,x.issues.join(' · ')])) +
         msg(rows.length<2 ? L('Для сравнения нужен второй BSSID.','A second BSSID is needed.') :

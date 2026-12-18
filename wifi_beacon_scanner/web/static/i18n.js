@@ -7,6 +7,8 @@ const LANG = document.documentElement.lang === 'en' ? 'en' : 'ru';
 const LOC = LANG === 'en' ? 'en-GB' : 'ru-RU';
 
 const I18N_EN = {
+  'Не заявлено': 'Not advertised',
+  'MDIE без FT AKM': 'MDIE without FT AKM',
   'Испытания': 'AP tests',
   // ---- index.html ----
   'Адаптер': 'Adapter', 'Сканировать': 'Scan', 'Авто': 'Auto', 'Интервал автоскана': 'Auto-scan interval',

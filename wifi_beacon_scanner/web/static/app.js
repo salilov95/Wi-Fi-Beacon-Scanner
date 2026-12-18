@@ -1379,7 +1379,10 @@ function renderBeacon() {
     ['BSS Color', b.bss_color == null ? '—' : String(b.bss_color)],
     [T('Безопасность'), b.security], ['AKM', b.akm.join(', ') || '—'], [T('Шифры'), b.ciphers.join(', ') || '—'],
     ['PMF (802.11w)', b.pmf || '—'], ['WPS', yn(b.wps)],
-    ...STD.map(([c, , t]) => [t, (b.std || {})[c] ? T('да') + ': ' + b.std[c] : T('нет')]),
+    ...STD.map(([c, , t]) => {
+      if (c === 'r' && b.mdid != null && !WbsLab.audit(b).ft) return [t, T('MDIE без FT AKM')];
+      return [t, (b.std || {})[c] ? T('да') + ': ' + b.std[c] : T('Не заявлено')];
+    }),
     [T('Загрузка и станции'), b.util == null ? T('QBSS Load не вещается') : `${b.util.toFixed(0)}%, ${T('станций {n}', {n: b.stations})}`],
     [T('Страна'), b.country || '—'], ['Beacon interval', `${b.beacon} TU`], ['DTIM', b.dtim == null ? '—' : String(b.dtim)],
     ['Capability', b.cap], ['HT protection', String(b.ht_prot)], [T('Размер IE'), b.ie_len + ' ' + T('байт')],

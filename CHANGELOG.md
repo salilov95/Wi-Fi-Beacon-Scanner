@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - AP tests for selected BSSIDs, raw IE evidence and cross-BSSID checks.
 - Windows roaming metrics, WLAN profile inspection and offline PCAP/PCAPNG event analysis.
-- Extended Beacon details for operating classes, EIRP, RM flags, WMM and MU-EDCA.
+- Extended Beacon details for operating classes, EIRP, RM flags, WMM, MU-EDCA and HE MAC / PHY flags.
+- Fixed demo session initialization for snapshots without the demo SSID.
 
 ## [2.1.0] - 2026-12-17
 

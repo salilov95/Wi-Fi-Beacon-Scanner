@@ -15,6 +15,10 @@ assert.equal(lab.audit({ie_tree:[ie(70,'02')]}).nr,null);
 assert.equal(lab.explain(ie(195,'00 fc')).fields[0][1],'-2 dBm');
 assert.equal(lab.explain(ie(127,'04 00 08 02 00 00 48 40')).fields[0][1],'2, 19, 25, 51, 54, 62');
 assert.equal(lab.explain(ie(255,'26 01 00 a4 08 20 a4 08 40 43 08 60 32 08')).fields.length,4);
+const he = lab.explain(ie(255,'23 04 00 08 00 00 00 00 20 04 80 02 00 00 00 00 00 00 fa ff fa ff'));
+assert.ok(he.fields.find(([k])=>k.endsWith('responder'))[1].startsWith('1'));
+assert.ok(he.fields.find(([k])=>k.endsWith('LDPC'))[1].startsWith('1'));
+assert.ok(he.fields.find(([k])=>k.endsWith('STBC RX ≤80 MHz'))[1].startsWith('0'));
 const s = {result:'ok',bssid:'b',bssid_from:'a',t_start:2,total_ms:12};
 assert.deepEqual(lab.metrics([s,{...s,bssid:'a',bssid_from:'b',t_start:5,total_ms:32},
   {...s,result:'fail',total_ms:99}]),{ok:2,returns:1,n:2,p95:32,max:32,mean:22});

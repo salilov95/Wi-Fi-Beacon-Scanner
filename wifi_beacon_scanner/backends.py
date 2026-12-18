@@ -214,7 +214,8 @@ class DemoConnMonitor(threading.Thread):
                           auth="WPA2 (RSNA)", cipher="CCMP", onex=True, profile="CORP")
 
     def _prefill_sessions(self, t0: float) -> None:
-        ses, ap = self.tracker.sessions, [a[0] for a in self.aps] + [a[0] for a in self.aps]
+        ses = self.tracker.sessions
+        ap = [self.aps[i % len(self.aps)][0] for i in range(4)]
         ses.ip_update(t0 - 5, "0.0.0.0", True, "", t0 - 7200)
         demo_connect(ses, t0 - 1.0, ap[0], ip_after=0.8)
         demo_roam(ses, t0 + 70 - 0.06, ap[0], ap[1], 42)                       # FT: десятки мс
