@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0-beta.2] - 2026-12-18
+
+### Added
+- Export all five AP tests views as a self-contained HTML report with A4 print styles.
+- Reconstruct EAP-TLS attempts from WLAN-AutoConfig, including restarts and incomplete attempts. Windows can also flag nearby RasTls 100 events by time.
+
 ## [2.2.0-beta.1] - 2026-12-18
 
 ### Added
@@ -215,7 +221,8 @@ reference scans in `contract/`.
   HTML/CSV/JSON reports, color themes.
 
 [Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
-[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...feature/ap-validation
+[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...feature/ap-validation
+[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...864d84d
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0

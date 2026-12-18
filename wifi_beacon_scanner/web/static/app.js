@@ -1894,7 +1894,8 @@ async function init() {
     const t = e.target;
     const lab = t.closest('[data-lab]');
     if (lab) {
-      if (lab.dataset.lab === 'copy') copyText(body.querySelector('.lab').innerText, T('Испытания'));
+      if (lab.dataset.lab === 'report') WbsDoc.save(WbsLab.report(S, esc));
+      else if (lab.dataset.lab === 'copy') copyText(body.querySelector('.lab').innerText, T('Испытания'));
       else WbsLab.action(lab.dataset.lab, renderPanel);
       return;
     }

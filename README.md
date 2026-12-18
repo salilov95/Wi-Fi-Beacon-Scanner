@@ -33,7 +33,7 @@
   <img src="docs/images/en/main.png" alt="Main window: network table and 2.4 GHz channel spectrum">
 </p>
 
-[2.2.0 beta · AP tests and acceptance procedure](docs/en/ap-tests.md)
+[2.2.0 beta.2 · AP tests and acceptance procedure](docs/en/ap-tests.md)
 
 ## Features
 

@@ -298,6 +298,10 @@ impl Backend for WindowsBackend {
         crate::win_conn::start(sink, interface_index).map(Some)
     }
 
+    fn tls_times(&self, hours: f64) -> Option<Vec<f64>> {
+        crate::win_log::tls_times(hours)
+    }
+
     fn read_winlog(&self, hours: f64) -> Result<Vec<crate::json::Value>, String> {
         crate::win_log::read_events(hours, 2000)
     }

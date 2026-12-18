@@ -18,6 +18,12 @@ Windows can combine [Beacon and Probe Response data](https://learn.microsoft.com
 
 The audit groups visible networks by raw SSID bytes when available. It isolates hidden BSSIDs. Check domain boundaries and bands before treating a difference as a fault. Channel and width validation covers global 5 GHz classes 115, 118, 121, 124 and 125 at 20 MHz. Country differences refer to the full IE 7 and do not establish regulatory compliance.
 
+## Export a test report
+
+Select a BSSID and click **AP tests → Report · HTML**. Open the saved file in a browser and press Ctrl+P to save a PDF. The report combines all five sections, including rows beyond the visible page. It contains network identifiers. It omits raw event messages, identities, server names and certificate material. Only frames matching network BSSIDs are included even in whole-file mode. Echo metrics cover the entire capture, with numbered flows.
+
+Enterprise uses the log window selected in Windows log. Event 12011 with EAP type 13 starts an attempt. Event 12014 counts as a restart. Events 12012 and 12013 close the attempt as success or failure within five minutes. Matching uses SSID, interface and ConnectionId when available. A new start leaves the previous unmatched attempt incomplete. The mean and nearest-rank P95 cover successful attempts only. 8000 → 8001 measures Windows connection setup through link establishment, excluding IP configuration. If accessible, the Windows build also matches RasTls event 100 for type 13 within ±1 s, only when unique in both directions. This event has no SSID. It cannot prove a particular certificate, PIN delay or a full TLS handshake.
+
 ## Two-AP acceptance test
 
 1. Record software versions, both BSSIDs, channels, SSID, client adapter, driver and time. Synchronize client and RADIUS clocks. Save a snapshot, verify the AP inventory and capture both channels concurrently if possible.

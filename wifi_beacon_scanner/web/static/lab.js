@@ -129,20 +129,22 @@ const WbsLab = (() => {
   }
 
   let page = 0, cap, prof, error = '', serial = 0, offset = 0, all = false;
-  function render(S, esc, clock) {
+  function render(S, esc, clock, section) {
+    const report = section !== undefined;
+    const active = report ? section : page;
     const b = S.data.bss.find(x => x.bssid === S.sel);
     const table = (head, rows) => '<div class="labscroll"><table><thead><tr>' +
       head.map(h => '<th>'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' +
       rows.map(row => '<tr>'+row.map(x => '<td>'+esc(x ?? '—')+'</td>').join('')+'</tr>').join('') +
       '</tbody></table></div>';
     const msg = x => '<p class="mut">'+esc(x)+'</p>';
-    const btn = (id, label, active) => '<button type="button" class="small '+(active?'on':'')+
+    const btn = (id, label, active) => report ? '' : '<button type="button" class="small '+(active?'on':'')+
       '" data-lab="'+id+'">'+esc(label)+'</button>';
     const yes = x => x == null ? '—' : x ? L('Да','Yes') : L('Нет','No');
     const titles = [L('Возможности AP','AP capabilities'),L('Аудит сети','Network audit'),
       L('Роуминг','Roaming'),'Enterprise',L('Протоколы','Protocols')];
     const top = '<div class="lab"><div class="toolbar"><b>'+esc(b?.ssid || '—')+'</b><span class="mono mut">'+
-      esc(b?.bssid)+'</span><span class="grow"></span>'+btn('copy',L('Копировать результат','Copy result'))+
+      esc(b?.bssid)+'</span><span class="grow"></span>'+(b ? btn('report',L('Отчёт · HTML','Report · HTML')) : '')+btn('copy',L('Копировать результат','Copy result'))+
       '</div><div class="toolbar"><span class="seg">'+titles.map((x,i)=>btn(i,x,i===page)).join('')+'</span></div>';
     const key = x => {
       const raw = (x.ie_tree || []).find(ie=>ie.id===0)?.hex;
@@ -155,8 +157,8 @@ const WbsLab = (() => {
       'Advertised in Beacon / Probe Response. A dash means no evidence.');
     const cards = values => '<div class="labcards">'+values.map(([k,v])=>'<div>'+esc(k)+'<b>'+esc(v??'—')+'</b></div>').join('')+'</div>';
     let body = '';
-    if (!b && page !== 4) body = msg(L('Выбери BSSID в таблице.','Select a BSSID in the table.'));
-    else if (page === 0) {
+    if (!b && active !== 4) body = msg(L('Выбери BSSID в таблице.','Select a BSSID in the table.'));
+    else if (active === 0) {
       const x = audit(b);
       body = msg(evidence) + cards([['11k · Neighbor Report',yes(x.nr)],['11r · MDIE + FT AKM',yes(x.ft)],
         ['11v · BTM',yes(x.btm)],['11w · PMF',x.pmf || '—']]) +
@@ -165,8 +167,8 @@ const WbsLab = (() => {
           ['FT over DS','54 · B2 & 01',yes(x.ds),54],['AKM','48',x.akm||'—',48],
           ['BSS Transition','127 · B2 & 08',yes(x.btm),127],['Operating Class','59',x.op,59],
           ['Country','7',b.country,7]].map(([k,i,v,id])=>[k,i,v,(b.ie_tree||[]).find(t=>t.id===id)?.hex])) +
-        msg(L('Расширенные поля RM, EIRP и EDCA доступны на вкладке Beacon.','See Beacon for RM, EIRP and EDCA fields.'));
-    } else if (page === 1) {
+        (report ? '' : msg(L('Расширенные поля RM, EIRP и EDCA доступны на вкладке Beacon.','See Beacon for RM, EIRP and EDCA fields.')));
+    } else if (active === 1) {
       const rows = group.map(audit);
       const diffs = ['domain','akm','ds','nr','btm','pmf','country','beacon','security','ciphers']
         .filter(k=>new Set(rows.map(x=>JSON.stringify(x[k]))).size>1);
@@ -180,53 +182,62 @@ const WbsLab = (() => {
           L('Различия по SSID (проверь границы домена и диапазоны) — ','SSID differences (review domain and bands) — ')+(diffs.join(', ')||'—')) +
         msg(L('Класс проверяется по глобальной таблице 5 ГГц для 20 МГц. Сверь исходные кадры до вывода об ошибке.',
           'Class check uses global 5 GHz 20 MHz classes. Verify the original frames before reporting a fault.'));
-    } else if (page === 2) {
+    } else if (active === 2) {
       const ss = sessions.filter(s=>s.kind==='roam'), m = metrics(ss);
       body = msg(L('Время сессии Windows по SSID. Для проверки FT нужны кадры, для перерыва связи — тестовый трафик.',
         'Windows session times by SSID. Verify FT with frames and service interruption with traffic.')) +
         cards([[L('Успех / всего','OK / total'),m.ok+' / '+ss.length],['P95 · ms (n='+m.n+')',m.p95],
           ['Max · ms',m.max],[L('Среднее · мс','Mean · ms'),m.mean],['A → B → A ≤ 30 s',m.returns]]) +
         (ss.length ? table([L('Время','Time'),'From','To','Assoc ms','Auth ms','Total ms','Result'],
-          ss.slice(-100).reverse().map(s=>[clock(s.t_start),s.bssid_from,s.bssid,s.assoc_ms,s.auth_ms,s.total_ms,s.result])) : empty);
-      body += btn('pcap',L('Загрузить ICMP из PCAP','Load ICMP from PCAP')) +
+          ss.slice(report ? 0 : -100).reverse().map(s=>[clock(s.t_start),s.bssid_from,s.bssid,s.assoc_ms,s.auth_ms,s.total_ms,s.result])) : empty);
+      if (report && !ss.length) body = empty;
+      if (cap || !report) body += btn('pcap',L('Загрузить ICMP из PCAP','Load ICMP from PCAP')) +
         msg(L('Весь файл · Ethernet IPv4. Ответы сопоставлены по IP, ID и номеру. Интервал между ответами включает период отправки. Пропуски захвата влияют на результат.',
           'Entire file · Ethernet IPv4. Replies matched by IP, ID and sequence. Reply gaps include the probe period. Capture loss affects results.'));
       if (cap) body += cap.probes.length ? table(['ICMP', 'Echo', 'Reply', L('Без ответа','Unanswered'), L('Макс. интервал, мс','Max gap, ms')],
-        cap.probes.map(f=>[f.flow,f.sent,f.replies,f.sent-f.replies,f.gap])) : empty;
+        cap.probes.map((f,i)=>[report?'#'+(i+1):f.flow,f.sent,f.replies,f.sent-f.replies,f.gap])) : empty;
       if (cap?.truncated) body += msg(L('Неполная выборка.','Partial capture.'));
-    } else if (page === 3) {
+    } else if (active === 3) {
       body = btn('xml',L('Профиль WLAN · XML','WLAN profile · XML')) + btn('clear',L('Очистить импорт','Clear imports'));
       if (prof && prof.ssid===b.ssid && !b.hidden) body +=
         trustNotes(prof).map(note=>'<p class="labwarn">'+esc(note)+'</p>').join('') + table(['SSID','EAP','Auth','Source','PerformServerValidation',
         'AcceptServerName','ServerNames','TrustedRootCA ×','DisableUserPrompt'],[[prof.ssid,prof.type,prof.auth,prof.source,
-        prof.validation,prof.match,prof.names,prof.roots,prof.prompt]]);
+        prof.validation,prof.match,report?yes(!!prof.names):prof.names,prof.roots,prof.prompt]]);
       else if (prof) body += msg(L('SSID профиля отличается или скрыт.','Different or hidden profile SSID.'));
+      else if (report) body += msg(L('Профиль WLAN не загружен.','No WLAN profile loaded.'));
       body += msg(L('EAP 13 — EAP-TLS. Профиль показывает настройки. Сверь издателя и номер сертификата полной сессии в RADIUS Live Logs.',
         'EAP 13 is EAP-TLS. The profile shows settings. Match issuer and serial in the full session in RADIUS Live Logs.')) +
-        (sessions.length ? table([L('Время','Time'),'BSSID','EAP','ONEX','Result','WLAN ID ±5 s'],
-          sessions.slice(-50).reverse().map(s=>[clock(s.t_start),s.bssid,s.eap_name||s.eap_type,s.onex_status_ru,s.result,
+        WbsEap.view(S.winlog,b.hidden ? '' : b.ssid,{L,table,cards,msg}) +
+        (sessions.length ? '<h4>'+L('Сессии приложения','Application sessions')+'</h4>'+table([L('Время','Time'),'BSSID','EAP','ONEX','Result','WLAN ID ±5 s'],
+          sessions.slice(report ? 0 : -50).reverse().map(s=>[clock(s.t_start),s.bssid,s.eap_name||s.eap_type,s.onex_status_ru,s.result,
           (S.winlog?.events||[]).filter(e=>(e.ssid||e.data?.SSID)===b.ssid && e.t>=s.t_start-5 &&
-            e.t<=(s.t_end||s.t_start)+5).map(e=>e.id).join(', ')||'—'])) : empty);
+            e.t<=(s.t_end||s.t_start)+5).map(e=>e.id).join(', ')||'—'])) : report ? '' : empty);
     } else {
       body = btn('pcap',L('Открыть PCAP / PCAPNG','Open PCAP / PCAPNG')) +
         btn('clear',L('Очистить импорт','Clear imports')) +
         msg(L('До 32 МиБ. Незашифрованные кадры, без расшифровки. Повторные Beacon и Probe Response с тем же классом и каналом объединены.',
           'Up to 32 MiB. Clear frames only. Repeated Beacon and Probe Response entries with the same class and channel are grouped.'));
       if (cap) {
+        if (report) body += msg(L('Показаны только кадры с BSSID выбранной сети. Счётчик кадров и ICMP относятся ко всему файлу.',
+          'Only frames matching network BSSIDs are shown. Frame count and ICMP cover the whole file.'));
         const ids = new Set(group.map(x=>x.bssid.toLowerCase()));
-        const rows = cap.rows.filter(e=>all || !b || ids.has(e.ap) || ids.has(e.src) || ids.has(e.dst));
+        const rows = cap.rows.filter(e=>(!report && all) || !b || ids.has(e.ap) || ids.has(e.src) || ids.has(e.dst));
         const pairs = name => rows.filter(e=>e.pair && e.name.startsWith(name)).length;
         body += cards([['11k · Req ↔ Resp',pairs('11k')],['11v · Req ↔ Resp',pairs('11v')],
           ['EAP-TLS · Req ↔ Resp',pairs('EAP')],[L('Кадры','Frames'),cap.count],[L('События в выборке','Filtered events'),rows.length],
           [L('Формат пропущен','Unsupported frames'),cap.skipped]]) +
           (cap.truncated?msg(L('Лимит 5000 событий.','5000 event limit.')):'') +
           btn('scope',all||!b?L('Весь файл','Entire file'):L('BSSID сети','Network BSSIDs'),true);
-        if (offset >= rows.length) offset = 0;
+        if (!report && offset >= rows.length) offset = 0;
         if (offset) body += btn('prev','←');
         if (rows.length > offset+100) body += btn('next','→');
         body += rows.length ? table(['#','Time','Source','Destination','Frame','Details',L('Обмен','Exchange')],
-          rows.slice(offset,offset+100).map(e=>[e.frame,clock(e.time),e.src,e.dst,e.name,e.detail,e.pair])) : empty;
+          rows.slice(report?0:offset,report?rows.length:offset+100).map(e=>[e.frame,clock(e.time),e.src,e.dst,e.name,e.detail,e.pair])) : empty;
       }
+    }
+    if (report) {
+      if (!cap && active===4) body = msg(L('Захват не загружен.','No capture loaded.'));
+      return '<section class="part'+active+'"><h2><span>0'+(active+1)+'</span>'+titles[active]+'</h2>'+body+'</section>';
     }
     return top + (error ? '<p class="bad">'+esc(error)+'</p>' : '') + body + '</div>';
   }
@@ -269,6 +280,6 @@ const WbsLab = (() => {
     } else page = Number(id);
     refresh();
   }
-  return {render, action, explain, audit, metrics, profile, trustNotes};
+  return {render, action, explain, audit, metrics, profile, trustNotes, report:(S,esc)=>WbsDoc.html(S,esc,render,L)};
 })();
 if (typeof module !== 'undefined') module.exports = WbsLab;

@@ -75,4 +75,44 @@ ng[ng.length-1]=0;
 assert.throws(()=>parse(ng.buffer));
 assert.throws(()=>parse(pcap(105,frames).slice(0,-1)));
 assert.throws(()=>parse(new ArrayBuffer(0)));
+// 802.1X reconstruction. Test both XML spellings and missing outcomes.
+const {collect} = require('../wifi_beacon_scanner/web/static/eap.js');
+const evt = (id,t,cid='1',fields={},ssid='Office')=>({id,t,ssid,
+  data:{ConnectionId:cid,DeviceGuid:'nic',...fields}});
+const sequence = [
+  evt(8000,10),evt(12011,10.3,'1',{EapType:'13'}),evt(12014,10.34),
+  evt(12011,11,'2',{EapType:'25'}),evt(12012,12,'2'),evt(12012,13,'1',{DeviceGuid:'other'}),
+  evt(12012,20.6),evt(8001,20.65),evt(8003,152),evt(12011,180,'3',{EAPType:'13'}),
+  evt(12013,182,'3'),evt(12011,200,'4',{EapType:'13'}),evt(12012,201,'4',{},'Guest')];
+const log = {events:sequence.slice().reverse(),tls_times:[20.596]};
+const stat = collect(log,'Office');
+assert.equal(stat.ok,1);
+assert.equal(stat.failed,1);
+assert.equal(stat.open,1);
+assert.equal(stat.restarts,1);
+assert.equal(stat.p95,10300);
+assert.equal(stat.rows[2].total,10650);
+assert.equal(stat.rows[2].ras,20.596);
+assert.equal(stat.rows[2].disconnect,152);
+assert.equal(collect({...log,tls_times:[20.59,20.61]},'Office').rows[2].ras,undefined);
+assert.equal(collect({...log,events:[evt(12012,20.9,'9',{},'other'),...log.events]},'Office').rows[2].ras,undefined);
+assert.equal(collect(log,'').rows.length,0);
+assert.equal(collect({events:[evt(12012,2),evt(12011,1,'1',{EapType:13,VendorID:7})]},'Office').ok,0);
+assert.equal(collect({events:[evt(12012,400),evt(12011,1,'1',{EapType:13})]},'Office').open,1);
+const fs = require('node:fs');
+const vm = require('node:vm');
+const context = vm.createContext({LANG:'en'});
+for (const part of ['eap','doc','lab']) {
+  vm.runInContext(fs.readFileSync(require.resolve('../wifi_beacon_scanner/web/static/'+part+'.js'),'utf8'),context);
+}
+const escaped = s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const fake = {ssid:'Office',bssid:'<script>bad</script>',ie_tree:[],akm:[]};
+const state = {data:{bss:[fake]},sel:fake.bssid,winlog:{events:log.events.map(e=>({...e,
+  message:'DO_NOT_EXPORT',data:{...e.data,Identity:'DO_NOT_EXPORT'}}))}};
+const html = vm.runInContext('WbsLab.report',context)(state,escaped);
+assert.equal(html.match(/<section /g).length,5);
+assert.match(html,/10300/);
+assert.match(html,/&lt;script&gt;/);
+assert.doesNotMatch(html,/<script|<button|DO_NOT_EXPORT/);
+assert.equal(vm.runInContext('WbsLab.report',context)({...state,sel:null},escaped),'');
 console.log('AP validation checks passed');

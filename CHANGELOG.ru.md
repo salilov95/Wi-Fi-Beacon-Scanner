@@ -6,6 +6,12 @@
 
 ## [Не выпущено]
 
+## [2.2.0-beta.2] - 2026-12-18
+
+### Добавлено
+- Выгрузка пяти разделов испытаний в автономный HTML с печатью на A4.
+- Статистика EAP-TLS по WLAN-AutoConfig с перезапусками, незавершёнными попытками и сопоставлением по времени с RasTls 100 в Windows.
+
 ## [2.2.0-beta.1] - 2026-12-18
 
 ### Добавлено
@@ -214,7 +220,8 @@
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
 [Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
-[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...feature/ap-validation
+[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...feature/ap-validation
+[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...864d84d
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0
