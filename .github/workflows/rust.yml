@@ -172,19 +172,30 @@ jobs:
       # Запуск собранного exe: окно должно открыться и запросить у программы состояние
       # (в журнале «окно подключилось»). Wi-Fi на runner нет - ошибки скана здесь ожидаемы.
       - name: Smoke test (window opens and talks to the core)
-        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 2
         run: |
-          ../../dist2/WiFiBeaconScanner2.exe &
-          pid=$!
-          log="$LOCALAPPDATA/WiFiBeaconScanner2/logs/app.log"
-          ok=0
-          for i in $(seq 1 40); do
-            sleep 1
-            if grep -q "окно подключилось" "$log" 2>/dev/null; then ok=1; break; fi
-          done
-          kill $pid 2>/dev/null || taskkill //F //IM WiFiBeaconScanner2.exe || true
-          echo "::notice title=smoke log::$(tr '\n' '|' < "$log" 2>/dev/null | head -c 3000)"
-          if [ $ok = 1 ]; then echo "::notice title=smoke::окно открылось и подключилось к ядру"; else echo "::error title=smoke::окно не подключилось за 40 с"; exit 1; fi
+          $log = Join-Path $env:LOCALAPPDATA 'WiFiBeaconScanner2/logs/app.log'
+          $exe = (Resolve-Path '../../dist2/WiFiBeaconScanner2.exe').Path
+          $start = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+          $app = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput "$env:RUNNER_TEMP/wbs.stdout" `
+            -RedirectStandardError "$env:RUNNER_TEMP/wbs.stderr"
+          try {
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              if ($app.HasExited) { throw "Window exited early ($($app.ExitCode))" }
+              if ((Test-Path $log) -and ((Get-Content $log | Select-Object -Skip $start) -match 'окно подключилось')) {
+                Write-Output '::notice title=smoke::окно открылось и подключилось к ядру'
+                return
+              }
+            }
+            throw 'No request from the window within 40 seconds'
+          } finally {
+            if (!$app.HasExited) { $app.Kill($true) }
+            if (!$app.WaitForExit(5000)) { throw 'Application did not exit' }
+            if (Test-Path $log) { Get-Content $log -Tail 15 }
+          }
       # Тихая установка и удаление, как при раздаче через SCCM/Intune: куда ставится, что видно в «Программах»,
       # что остаётся после удаления. Итог - в аннотациях (по ним написан docs/*/deployment.md).
       - name: Silent install and uninstall (NSIS /S)
