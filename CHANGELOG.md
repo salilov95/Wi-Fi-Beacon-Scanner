@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0-beta.3] - 2026-12-19
+
+### Changed
+- Band indicators match the filter colours in light and dark themes.
+- AP tests highlight the selected network, active section and report action. Long hex values wrap between bytes.
+
 ## [2.2.0-beta.2] - 2026-12-18
 
 ### Added
@@ -224,7 +230,8 @@ reference scans in `contract/`.
   HTML/CSV/JSON reports, color themes.
 
 [Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
-[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...feature/ap-validation
+[2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...feature/ap-validation
+[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d
 [2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...864d84d
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1

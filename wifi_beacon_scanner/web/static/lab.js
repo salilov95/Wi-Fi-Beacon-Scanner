@@ -139,13 +139,13 @@ const WbsLab = (() => {
       '</tbody></table></div>';
     const msg = x => '<p class="mut">'+esc(x)+'</p>';
     const btn = (id, label, active) => report ? '' : '<button type="button" class="small '+(active?'on':'')+
-      '" data-lab="'+id+'">'+esc(label)+'</button>';
+      '" data-lab="'+id+'"'+(typeof id==='number' ? ' aria-pressed="'+!!active+'"' : '')+'>'+esc(label)+'</button>';
     const yes = x => x == null ? '—' : x ? L('Да','Yes') : L('Нет','No');
     const titles = [L('Возможности AP','AP capabilities'),L('Аудит сети','Network audit'),
       L('Роуминг','Roaming'),'Enterprise',L('Протоколы','Protocols')];
-    const top = '<div class="lab"><div class="toolbar"><b>'+esc(b?.ssid || '—')+'</b><span class="mono mut">'+
+    const top = '<div class="lab" data-section="'+active+'"><div class="lab-controls"><div class="toolbar lab-head"><b>'+esc(b?.ssid || '—')+'</b><span class="mono mut">'+
       esc(b?.bssid)+'</span><span class="grow"></span>'+(b ? btn('report',L('Отчёт · HTML','Report · HTML')) : '')+btn('copy',L('Копировать результат','Copy result'))+
-      '</div><div class="toolbar"><span class="seg">'+titles.map((x,i)=>btn(i,x,i===page)).join('')+'</span></div>';
+      '</div><div class="toolbar"><span class="seg lab-nav">'+titles.map((x,i)=>btn(i,x,i===page)).join('')+'</span></div></div>';
     const key = x => {
       const raw = (x.ie_tree || []).find(ie=>ie.id===0)?.hex;
       return raw ? 'hex:'+raw : 'text:'+x.ssid;
@@ -162,7 +162,7 @@ const WbsLab = (() => {
       const x = audit(b);
       body = msg(evidence) + cards([['11k · Neighbor Report',yes(x.nr)],['11r · MDIE + FT AKM',yes(x.ft)],
         ['11v · BTM',yes(x.btm)],['11w · PMF',x.pmf || '—']]) +
-        table([L('Признак','Signal'),'IE',L('Значение','Value'),'HEX'],[
+        table([L('Признак','Capability'),'IE',L('Значение','Value'),'HEX'],[
           ['Neighbor Report','70 · B0 & 02',yes(x.nr),70],['Mobility Domain','54 · LE',x.domain||'—',54],
           ['FT over DS','54 · B2 & 01',yes(x.ds),54],['AKM','48',x.akm||'—',48],
           ['BSS Transition','127 · B2 & 08',yes(x.btm),127],['Operating Class','59',x.op,59],

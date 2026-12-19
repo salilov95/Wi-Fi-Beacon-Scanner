@@ -114,6 +114,14 @@ const escaped = s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').
 const fake = {ssid:'Office',bssid:'<script>bad</script>',ie_tree:[],akm:[]};
 const state = {data:{bss:[fake]},sel:fake.bssid,winlog:{events:log.events.map(e=>({...e,
   message:'DO_NOT_EXPORT',data:{...e.data,Identity:'DO_NOT_EXPORT'}}))}};
+const labView = vm.runInContext('WbsLab',context);
+for (let i=0;i<5;i++) {
+  labView.action(String(i),()=>{});
+  const view = labView.render(state,escaped,String);
+  assert.equal(view.match(/aria-pressed="true"/g).length,1);
+  assert.ok(view.includes('data-lab="'+i+'" aria-pressed="true"'));
+  assert.doesNotMatch(view,/<script/);
+}
 const html = vm.runInContext('WbsLab.report',context)(state,escaped);
 assert.equal(html.match(/<section /g).length,5);
 assert.match(html,/10300/);

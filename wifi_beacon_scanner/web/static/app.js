@@ -365,7 +365,7 @@ function renderStrip() {
   const it = (label, val, extra) => `<span class="it"><span class="mut">${label}</span><b>${val}</b>${extra ? `<span class="mut" title="${extra}">${extra}</span>` : ''}</span>`;
   const bandStat = (band) => {
     const n = cnt(band);
-    return `<span class="it band-stat" style="--share:${100 * n / d.bss.length}%"><span class="mut">${band} ${T('ГГц')}</span><b>${n}</b></span>`;
+    return `<span class="it band-stat" data-band="${band}" style="--share:${100 * n / d.bss.length}%"><span class="mut">${band} ${T('ГГц')}</span><b>${n}</b></span>`;
   };
   el.innerHTML =
     it('BSS', d.bss.length) + it('SSID', ssids) +

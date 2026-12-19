@@ -6,6 +6,12 @@
 
 ## [Не выпущено]
 
+## [2.2.0-beta.3] - 2026-12-19
+
+### Изменено
+- Цвета диапазонов в сводке соответствуют фильтрам в светлой и тёмной темах.
+- Во вкладке «Испытания» выделены выбранная сеть и выгрузка отчёта. HEX переносится по байтам, активный раздел заметнее.
+
 ## [2.2.0-beta.2] - 2026-12-18
 
 ### Добавлено
@@ -223,7 +229,8 @@
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
 [Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
-[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...feature/ap-validation
+[2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...feature/ap-validation
+[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d
 [2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...864d84d
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
