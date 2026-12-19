@@ -6,6 +6,20 @@
 
 ## [Не выпущено]
 
+## [2.2.0] - 2026-12-19
+
+### Добавлено
+- Вкладка «Испытания» показывает возможности выбранной точки, различия между BSSID одного SSID, статистику роуминга и события EAP-TLS в Windows.
+- Можно открыть профиль WLAN в XML и локально разобрать поддерживаемые события из файлов PCAP и PCAPNG. Все пять разделов сохраняются в отдельный HTML-отчёт с печатью на A4.
+- В Beacon появились классы каналов, EIRP, RM, WMM, MU-EDCA и флаги HE MAC/PHY.
+
+### Изменено
+- Цвета диапазонов в сводке и фильтрах совпадают. Во вкладке «Испытания» выделены выбранная сеть и активный раздел, длинные значения HEX переносятся по байтам.
+
+### Исправлено
+- Экспорт PDF дожидается завершения печати, когда Edge передаёт её дочернему процессу.
+- Исправлен запуск демосессий при загрузке снимка без демонстрационной сети.
+
 ## [2.2.0-beta.3] - 2026-12-19
 
 ### Изменено
@@ -228,8 +242,9 @@
   (каналы, обзор, утилизация, сигнал во времени, журнал подключения, обход по плану этажа, находки,
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
-[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
-[2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...feature/ap-validation
+[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.2.0
+[2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...f91f843
 [2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d
 [2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...864d84d
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
