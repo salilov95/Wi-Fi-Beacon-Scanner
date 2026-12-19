@@ -105,7 +105,14 @@ fn static_files_and_lang() {
         .iter()
         .any(|(k, v)| *k == "Content-Security-Policy" && v.contains("script-src 'self'")));
     for p in [
-        "/eap.js", "/doc.js", "/cap.js", "/lab.js", "/app.js", "/i18n.js", "/app.css",
+        "/eap.js",
+        "/doc.js",
+        "/cap.js",
+        "/lab.js",
+        "/measurement.js",
+        "/app.js",
+        "/i18n.js",
+        "/app.css",
     ] {
         let r = a.handle("GET", p, b"");
         assert_eq!(r.status, 200, "{p}");
@@ -337,4 +344,76 @@ fn scan_errors_and_misc_routes() {
     let r = a.handle("POST", "/api/quit", b"{}");
     assert!(r.quit);
     assert_eq!(a.handle("PUT", "/api/state", b"").status, 405);
+}
+
+#[test]
+fn polling_refreshes_the_snapshot_only_when_necessary() {
+    let a = app();
+    let mut snap = Snapshot::from_json(&fixture("demo-office")).unwrap();
+    let sample = snap.bss[0].clone();
+    snap.bss = (0..512)
+        .map(|id| {
+            let mut b = sample.clone();
+            b.bssid = format!("02:00:00:00:{:02x}:{:02x}", id / 256, id % 256);
+            b
+        })
+        .collect();
+    a.load_snapshot(snap);
+    let full = a.handle("GET", "/api/state?since=0", b"").body;
+    let state = parse(std::str::from_utf8(&full).unwrap()).unwrap();
+    assert_eq!(state.get("bss").unwrap().as_array().unwrap().len(), 512);
+    let mut rev = state.get("revision").unwrap().to_json();
+    let partial = a.handle("GET", &format!("/api/state?since={rev}"), b"").body;
+    eprintln!("512 BSS full={} bytes partial={} bytes", full.len(), partial.len());
+    assert!(partial.len() < full.len() / 20);
+    let delta = parse(std::str::from_utf8(&partial).unwrap()).unwrap();
+    assert_eq!(delta.get("partial"), Some(&Value::Bool(true)));
+    assert!(delta.get("bss").is_none() && delta.get("history").is_none());
+    for key in ["conn", "sessions", "survey", "now", "error", "scanning"] {
+        assert!(delta.get(key).is_some());
+    }
+    for (url, body) in [
+        ("/api/config", r#"{"focus":["TEST"]}"#),
+        ("/api/baseline", r#"{"current":true}"#),
+        ("/api/prefs", r#"{"lang":"en"}"#),
+        ("/api/load", &fixture("demo-office")),
+    ] {
+        assert_eq!(call(&a, "POST", url, body).0, 200);
+        let (_, new) = call(&a, "GET", &format!("/api/state?since={rev}"), "");
+        assert!(new.get("bss").is_some(), "{url}");
+        assert_ne!(new.get("revision").unwrap().to_json(), rev);
+        rev = new.get("revision").unwrap().to_json();
+    }
+    assert!(a.state().get("revision").is_none());
+}
+
+#[test]
+fn opening_a_file_wins_against_an_inflight_scan() {
+    use std::sync::mpsc::{channel, Receiver};
+    use std::sync::Mutex;
+    struct Delayed(Mutex<Receiver<()>>);
+    impl Backend for Delayed {
+        fn name(&self) -> &str {
+            "delayed"
+        }
+        fn interfaces(&self) -> Result<Vec<String>, String> {
+            Ok(vec![])
+        }
+        fn scan(&self, _: usize, _: f64) -> Result<Snapshot, ScanError> {
+            self.0.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+            Ok(Snapshot::from_json(&fixture("demo-base")).unwrap())
+        }
+    }
+    let (tx, rx) = channel();
+    let a = app_with(Config::default(), Box::new(Delayed(Mutex::new(rx))));
+    assert!(a.start_scan(0, 1.0));
+    assert!(!a.start_scan(1, 1.0));
+    let mut file = Snapshot::from_json(&fixture("demo-office")).unwrap();
+    file.interface = "offline".into();
+    a.load_snapshot(file);
+    tx.send(()).unwrap();
+    let s = wait_scan(&a);
+    assert_eq!(s.get("adapter").unwrap().as_str(), Some("offline"));
+    assert_eq!(s.get("scan_count"), Some(&Value::Int(1)));
+    assert_eq!(s.get("last_scan_ms"), Some(&Value::Null));
 }

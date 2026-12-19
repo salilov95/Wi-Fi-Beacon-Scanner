@@ -18,6 +18,7 @@ use crate::i18n::{tr, trf, with_lang, Arg, Lang};
 use crate::ie::round1;
 use crate::json::{self, Value};
 use crate::mcs::{capability, rate_to_mcs};
+use crate::measurement::Measurement;
 use crate::model::Snapshot;
 use crate::oui::OuiDb;
 use crate::prefs::{clean_focus, sanitize, THEMES};
@@ -46,6 +47,7 @@ const CAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static
 const EAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/eap.js");
 const DOC_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/doc.js");
 const LAB_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/lab.js");
+const MEASUREMENT_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/measurement.js");
 const APP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.js");
 const I18N_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/i18n.js");
 const APP_CSS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.css");
@@ -87,6 +89,10 @@ pub trait Backend: Send + Sync {
     fn name(&self) -> &str;
     fn interfaces(&self) -> Result<Vec<String>, String>;
     fn scan(&self, interface_index: usize, wait_s: f64) -> Result<Snapshot, ScanError>;
+    /// Live backends may attach reception times without changing saved snapshots.
+    fn measured_scan(&self, index: usize, wait_s: f64) -> Result<(Snapshot, Option<Measurement>), ScanError> {
+        self.scan(index, wait_s).map(|s| (s, None))
+    }
     /// Фоновый монитор подключения (журнал); `None` - источник его не поддерживает.
     fn start_conn_monitor(
         &self,
@@ -272,6 +278,10 @@ struct Inner {
     scan_times: VecDeque<f64>,
     focus: Vec<String>,
     thresholds: Thresholds,
+    revision: u64,
+    load_generation: u64,
+    measurement: Option<Measurement>,
+    measured_interface: usize,
     scanning: bool,
     error: Option<String>,
     error_kind: &'static str,
@@ -328,6 +338,10 @@ impl App {
                 scan_times: VecDeque::new(),
                 focus,
                 thresholds: Thresholds::default(),
+                revision: 1,
+                load_generation: 0,
+                measurement: None,
+                measured_interface: 0,
                 scanning: false,
                 error: None,
                 error_kind: "",
@@ -390,35 +404,51 @@ impl App {
 
     /// Запускает скан в фоне; `false` - скан уже идёт.
     pub fn start_scan(self: &Arc<Self>, idx: usize, wait_s: f64) -> bool {
-        {
+        let generation = {
             let mut st = self.lock();
-            st.scan_args = (idx, wait_s);
             if st.scanning {
                 return false;
             }
+            st.scan_args = (idx, wait_s);
             st.scanning = true;
-        }
+            st.load_generation
+        };
         let app = Arc::clone(self);
         std::thread::spawn(move || {
             let lang = app.lang();
-            with_lang(lang, || app.scan_worker(idx, wait_s));
+            with_lang(lang, || app.scan_worker(idx, wait_s, generation));
         });
         true
     }
 
-    fn scan_worker(self: &Arc<Self>, idx: usize, wait_s: f64) {
+    fn scan_worker(self: &Arc<Self>, idx: usize, wait_s: f64, generation: u64) {
         let started = now_unix();
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.backend.scan(idx, wait_s)))
+        let timer = std::time::Instant::now();
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.backend.measured_scan(idx, wait_s)))
             .unwrap_or_else(|_| Err(ScanError::new(pick("скан упал (panic)", "scan crashed (panic)"))));
         let mut msgs: Vec<(&str, String)> = vec![];
         let again;
         {
             let mut st = self.lock();
+            // Opening a file while a worker is waiting must leave the file on screen.
+            if generation != st.load_generation {
+                st.scanning = false;
+                st.survey
+                    .fail_pending(started, &pick("Открыт снапшот", "Snapshot opened"));
+                let pending = st.survey.pending_after(started);
+                drop(st);
+                if pending {
+                    self.start_scan(idx, wait_s);
+                }
+                return;
+            }
             match res {
-                Ok(mut snap) => {
+                Ok((mut snap, measurement)) => {
+                    st.measurement = measurement;
+                    st.measured_interface = idx;
                     st.error = None;
                     st.error_kind = "";
-                    st.last_scan_ms = Some(((now_unix() - started) * 1000.0).max(0.0) as u64);
+                    st.last_scan_ms = Some(timer.elapsed().as_millis() as u64);
                     let n = snap.bss.len();
                     if st.scan_count == 0 {
                         msgs.push((
@@ -460,12 +490,20 @@ impl App {
                             rssi: *r,
                         })
                         .collect();
-                    st.conn.check_scan(now_unix(), &seen);
-                    let point_conn = st.conn.current().filter(|c| c.up()).map(|c| crate::survey::PointConn {
-                        ssid: c.ssid.clone(),
-                        bssid: c.bssid.clone(),
-                        rssi: c.rssi.map(i64::from),
-                    });
+                    // The Windows connection journal monitors the first adapter only.
+                    let matches_monitor = idx == 0 || self.backend.name() != "windows";
+                    if matches_monitor {
+                        st.conn.check_scan(now_unix(), &seen);
+                    }
+                    let point_conn =
+                        st.conn
+                            .current()
+                            .filter(|c| matches_monitor && c.up())
+                            .map(|c| crate::survey::PointConn {
+                                ssid: c.ssid.clone(),
+                                bssid: c.bssid.clone(),
+                                rssi: c.rssi.map(i64::from),
+                            });
                     if let Some(snap) = st.snapshot.clone() {
                         st.survey.fill(started, &snap.bss, point_conn);
                     }
@@ -518,10 +556,12 @@ impl App {
                 st.history.retain(|_, h| h.back().is_some_and(|p| p.0 >= cutoff));
             }
         }
+        st.revision += 1;
         st.snapshot = Some(Arc::new(snap));
     }
 
     fn reanalyze(st: &mut Inner) {
+        st.revision += 1;
         if let Some(s) = st.snapshot.clone() {
             st.findings = analyze(&s.bss, &st.thresholds, &st.focus);
         }
@@ -529,6 +569,10 @@ impl App {
 
     pub fn load_snapshot(&self, snap: Snapshot) {
         let mut st = self.lock();
+        st.load_generation += 1;
+        st.measurement = None;
+        st.last_scan_ms = None;
+        st.error_kind = "";
         st.history.clear();
         st.scan_times.clear();
         st.scan_count = 0;
@@ -598,9 +642,53 @@ impl App {
     // ---- состояние для окна ----
 
     pub fn state(&self) -> Value {
+        self.state_since(None)
+    }
+
+    /// Opt-in polling. The rolling journal and scan errors can change between snapshots.
+    fn state_since(&self, since: Option<u64>) -> Value {
         let st = self.lock();
         let snap = st.snapshot.clone();
         let bss: &[crate::model::Bss] = snap.as_ref().map_or(&[], |s| &s.bss);
+        let mut fields = vec![
+            ("scanning", st.scanning.into()),
+            ("error", st.error.clone().into()),
+            ("error_kind", st.error_kind.into()),
+            ("lang", st.lang.code().into()),
+            ("last_scan_ms", st.last_scan_ms.map(|m| Value::Int(m as i64)).into()),
+            ("scan_count", Value::Int(st.scan_count as i64)),
+            ("backend", self.backend.name().into()),
+            ("interfaces", st.interfaces.clone().into()),
+            ("interfaces_error", st.interfaces_error.clone().into()),
+            ("focus", st.focus.clone().into()),
+            ("weak_rssi", st.thresholds.weak_rssi.into()),
+            ("taken_at", snap.as_ref().map(|s| s.taken_at.clone()).into()),
+            (
+                "adapter",
+                snap.as_ref().map(|s| s.interface.clone()).unwrap_or_default().into(),
+            ),
+            ("conn", self.conn_value(&st, bss)),
+            ("sessions", st.conn.sessions.to_value(200)),
+            ("survey", st.survey.summary()),
+            ("now", round1(now_unix()).into()),
+        ];
+        if let Some(rev) = since {
+            fields.push(("revision", (st.revision as i64).into()));
+            fields.push((
+                "secondary_adapter",
+                (st.measurement.is_some() && st.measured_interface != 0).into(),
+            ));
+            if rev == st.revision {
+                fields.push(("partial", true.into()));
+                return obj(fields);
+            }
+            fields.push((
+                "measurement",
+                st.measurement.as_ref().map_or(Value::Null, Measurement::to_value),
+            ));
+        } else if let Some(info) = &st.measurement {
+            fields.push(("measurement", info.to_value()));
+        }
         let mut advice = vec![];
         if snap.is_some() {
             for band in ["2.4", "5"] {
@@ -674,23 +762,8 @@ impl App {
                 })
                 .collect(),
         );
-        obj(vec![
-            ("scanning", st.scanning.into()),
-            ("error", st.error.clone().into()),
-            ("error_kind", st.error_kind.into()),
-            ("lang", st.lang.code().into()),
-            ("last_scan_ms", st.last_scan_ms.map(|m| Value::Int(m as i64)).into()),
-            ("scan_count", Value::Int(st.scan_count as i64)),
-            ("backend", self.backend.name().into()),
-            ("interfaces", st.interfaces.clone().into()),
-            ("interfaces_error", st.interfaces_error.clone().into()),
-            ("focus", st.focus.clone().into()),
-            ("weak_rssi", st.thresholds.weak_rssi.into()),
-            ("taken_at", snap.as_ref().map(|s| s.taken_at.clone()).into()),
-            (
-                "adapter",
-                snap.as_ref().map(|s| s.interface.clone()).unwrap_or_default().into(),
-            ),
+        fields.extend([
+            ("history", history),
             ("bss", Value::Arr(rows)),
             ("baseline", baseline),
             ("diff", diff),
@@ -710,12 +783,8 @@ impl App {
                     obj(vec![("channels", Value::Arr(vec![])), ("no_data", Value::Arr(vec![]))])
                 },
             ),
-            ("conn", self.conn_value(&st, bss)),
-            ("sessions", st.conn.sessions.to_value(200)),
-            ("survey", st.survey.summary()),
-            ("history", history),
-            ("now", round1(now_unix()).into()),
-        ])
+        ]);
+        obj(fields)
     }
 
     /// Журнал для окна (`_conn_dict` в 1.x): к текущему подключению - вендор и оценка MCS по скорости.
@@ -989,7 +1058,7 @@ impl App {
             if path == "/api/winlog" {
                 return self.winlog(query);
             }
-            return self.get(path);
+            return self.get(path, query);
         }
         if method != "POST" {
             return Reply::err(405, "method not allowed");
@@ -1044,7 +1113,7 @@ impl App {
         }
     }
 
-    fn get(&self, path: &str) -> Reply {
+    fn get(&self, path: &str, query: &str) -> Reply {
         match path {
             "/" | "/index.html" => {
                 let st = self.lock();
@@ -1070,6 +1139,7 @@ impl App {
             "/eap.js" => Reply::new(200, "text/javascript; charset=utf-8", EAP_JS.to_vec()),
             "/doc.js" => Reply::new(200, "text/javascript; charset=utf-8", DOC_JS.to_vec()),
             "/lab.js" => Reply::new(200, "text/javascript; charset=utf-8", LAB_JS.to_vec()),
+            "/measurement.js" => Reply::new(200, "text/javascript; charset=utf-8", MEASUREMENT_JS.to_vec()),
             "/app.js" => Reply::new(200, "text/javascript; charset=utf-8", APP_JS.to_vec()),
             "/i18n.js" => Reply::new(200, "text/javascript; charset=utf-8", I18N_JS.to_vec()),
             "/app.css" => Reply::new(200, "text/css; charset=utf-8", APP_CSS.to_vec()),
@@ -1077,7 +1147,8 @@ impl App {
                 if !self.connected.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     self.log("INFO", "окно подключилось");
                 }
-                Reply::json(200, &self.state())
+                let since = query.strip_prefix("since=").and_then(|v| v.parse().ok());
+                Reply::json(200, &self.state_since(since))
             }
             "/api/prefs" => {
                 let st = self.lock();
@@ -1206,6 +1277,7 @@ impl App {
             "/api/baseline" => {
                 let truthy = |k: &str| !matches!(b.get(k), None | Some(Value::Null) | Some(Value::Bool(false)));
                 let mut st = self.lock();
+                st.revision += 1;
                 if truthy("clear") {
                     st.baseline = None;
                 } else if truthy("current") {

@@ -62,6 +62,20 @@ const WbsLab = (() => {
     return {...ie, name, fields, summary};
   }
 
+  // Advertised RSN capabilities. An absent or truncated field is unknown.
+  function rsnFlags(a) {
+    if (a.length < 8 || a[0] !== 1 || a[1] !== 0) return null;
+    let pos = 6;
+    for (let i=0; i<2; i++) {
+      if (pos+2 > a.length) return null;
+      const count = a[pos] + 256*a[pos+1];
+      if (!count) return null;
+      pos += 2 + count*4;
+    }
+    if (pos+2 > a.length) return null;
+    return {capable:!!(a[pos]&128), required:!!(a[pos]&64)};
+  }
+
   function audit(b) {
     const get = id => bytes((b.ie_tree || []).find(x => x.id === id) || {hex:''});
     const md = get(54), r = get(70), v = get(127), op = get(59)[0], ht = get(61);
@@ -69,7 +83,15 @@ const WbsLab = (() => {
     const akm = [...(b.akm || [])].sort().join(', ');
     const ft = (b.akm || []).some(x => x.startsWith('FT-'));
     const issues = [];
-    if (!!domain !== ft) issues.push('MDIE ↔ FT AKM');
+    const rsn = rsnFlags(get(48));
+    if (md.length && !domain) issues.push(L('Неполный MDIE', 'Invalid MDIE length'));
+    else if ((domain && !ft && rsn) || (!domain && ft)) issues.push('MDIE ↔ FT AKM');
+    if (rsn) {
+      const modern = (b.akm || []).some(x => ['SAE','FT-SAE','SAE-EXT-KEY','FT-SAE-EXT-KEY','OWE'].includes(x));
+      if (rsn.required && !rsn.capable) issues.push('MFPR = 1 · MFPC = 0');
+      else if (modern && !rsn.capable) issues.push('SAE / OWE · MFPC = 0');
+      if (String(b.band) === '6' && !rsn.required) issues.push('6 GHz · MFPR = 0');
+    }
     if (ht.length === 22 && ht[0] !== b.channel) issues.push('HT ' + ht[0] + ' ↔ ch ' + b.channel);
     // Only check global 5 GHz 20 MHz classes with unambiguous channel sets.
     const ranges = {115:[36,48],118:[52,64],121:[100,144],124:[149,161],125:[149,177]};
@@ -78,9 +100,9 @@ const WbsLab = (() => {
       if (b.channel < min || b.channel > max || (b.channel - min) % 4 || b.width !== 20)
         issues.push('Global class ' + op + ' ↔ ch ' + b.channel + ' / ' + b.width + ' MHz');
     }
-    return {b, domain, akm, op, issues, ft: !!domain && ft, ds: domain ? !!(md[2]&1) : null,
+    return {b, domain, akm, op, issues, ft: !md.length && !akm ? null : !!domain && ft, ds: domain ? !!(md[2]&1) : null,
       nr: r.length === 5 ? !!(r[0]&2) : null, btm: v.length >= 3 ? !!(v[2]&8) : null,
-      country: get(7).join(' '), security:b.security, pmf:b.pmf, beacon:b.beacon, ciphers:b.ciphers};
+      country: get(7).join(' '), security:b.security, pmf:rsn ? b.pmf : null, beacon:b.beacon, ciphers:b.ciphers};
   }
   function metrics(ss) {
     const ok = ss.filter(s => s.result === 'ok');
@@ -160,7 +182,7 @@ const WbsLab = (() => {
     if (!b && active !== 4) body = msg(L('Выбери BSSID в таблице.','Select a BSSID in the table.'));
     else if (active === 0) {
       const x = audit(b);
-      body = msg(evidence) + cards([['11k · Neighbor Report',yes(x.nr)],['11r · MDIE + FT AKM',yes(x.ft)],
+      body = msg(evidence) + (x.issues.length ? msg(x.issues.join(' · ')) : '') + cards([['11k · Neighbor Report',yes(x.nr)],['11r · MDIE + FT AKM',yes(x.ft)],
         ['11v · BTM',yes(x.btm)],['11w · PMF',x.pmf || '—']]) +
         table([L('Признак','Capability'),'IE',L('Значение','Value'),'HEX'],[
           ['Neighbor Report','70 · B0 & 02',yes(x.nr),70],['Mobility Domain','54 · LE',x.domain||'—',54],
@@ -183,7 +205,8 @@ const WbsLab = (() => {
         msg(L('Класс проверяется по глобальной таблице 5 ГГц для 20 МГц. Сверь исходные кадры до вывода об ошибке.',
           'Class check uses global 5 GHz 20 MHz classes. Verify the original frames before reporting a fault.'));
     } else if (active === 2) {
-      const ss = sessions.filter(s=>s.kind==='roam'), m = metrics(ss);
+      const ss = sessions.filter(s=>s.kind==='roam' && !(s.bssid && s.bssid_from &&
+        s.bssid.toLowerCase()===s.bssid_from.toLowerCase())), m = metrics(ss);
       body = msg(L('Время сессии Windows по SSID. Для проверки FT нужны кадры, для перерыва связи — тестовый трафик.',
         'Windows session times by SSID. Verify FT with frames and service interruption with traffic.')) +
         cards([[L('Успех / всего','OK / total'),m.ok+' / '+ss.length],['P95 · ms (n='+m.n+')',m.p95],

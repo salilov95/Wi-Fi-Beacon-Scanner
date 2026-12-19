@@ -253,7 +253,7 @@ impl ConnTracker {
                     out.push(ev);
                     self.bss_since = Some(s.t);
                     self.last_roam = None;
-                } else if s.bssid != p.bssid {
+                } else if !s.bssid.eq_ignore_ascii_case(&p.bssid) {
                     let mut ev = ConnEvent::new(s.t, "roam", "info", tr("Роуминг"));
                     ev.ssid = s.ssid.clone();
                     ev.bssid_from = p.bssid.clone();
@@ -301,6 +301,7 @@ impl ConnTracker {
                 ev.rssi_from = p.rssi;
                 ev.duration_s = since(self.bss_since, s.t);
                 self.down_since = Some(s.t);
+                self.last_roam = None;
                 self.sticky_since = None;
                 self.attach_recent_reason(&mut ev);
                 out.push(ev);

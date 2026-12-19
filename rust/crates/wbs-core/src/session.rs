@@ -130,7 +130,7 @@ pub struct Session {
 /// Миллисекунды между отметками (`int(round(...))` в Python - банковское округление).
 fn ms(a: Option<f64>, b: Option<f64>) -> Option<i64> {
     match (a, b) {
-        (Some(a), Some(b)) => Some((((b - a) * 1000.0).round_ties_even() as i64).max(0)),
+        (Some(a), Some(b)) if b >= a => Some(((b - a) * 1000.0).round_ties_even() as i64),
         _ => None,
     }
 }
@@ -332,8 +332,11 @@ impl SessionTracker {
         None
     }
 
-    fn prev_bssid(&self) -> String {
-        self.sessions.back().map(|s| s.bssid.clone()).unwrap_or_default()
+    fn previous_link(&self) -> Option<&Session> {
+        self.sessions
+            .iter()
+            .rev()
+            .find(|s| s.result == "ok" && !s.bssid.is_empty())
     }
 
     /// Стадия из ACM / MSM.
@@ -346,13 +349,18 @@ impl SessionTracker {
         reason_code: Option<i64>,
         reason: &str,
     ) -> Option<usize> {
+        let bssid = if bssid == "00:00:00:00:00:00" { "" } else { bssid };
+        // Disconnects are often delivered after the previous session has already closed.
+        if matches!(stage, "disconnected" | "disassociating" | "fail") {
+            self.linked = false;
+        }
         let cur = self.current(t);
         let active = cur.is_some_and(|i| self.sessions[i].result == "in_progress");
         let i = match stage {
             "start" => self.new_session(t, "connect", ssid, "", ""),
             "roam_start" => {
                 let from = if bssid.is_empty() {
-                    self.prev_bssid()
+                    self.previous_link().map(|s| s.bssid.clone()).unwrap_or_default()
                 } else {
                     bssid.to_string()
                 };
@@ -363,9 +371,12 @@ impl SessionTracker {
                     Some(i) if active => i,
                     _ => {
                         // без connection_start: роуминг без roaming_start (если связь была) или переподключение
-                        let prev = self.prev_bssid();
-                        if self.linked {
-                            self.new_session(t, "roam", ssid, bssid, &prev)
+                        let prev = self
+                            .previous_link()
+                            .filter(|s| self.linked && (ssid.is_empty() || s.ssid.is_empty() || s.ssid == ssid));
+                        if let Some(prev) = prev {
+                            let from = prev.bssid.clone();
+                            self.new_session(t, "roam", ssid, bssid, &from)
                         } else {
                             self.new_session(t, "connect", ssid, bssid, "")
                         }
@@ -378,7 +389,20 @@ impl SessionTracker {
             _ if !active => {
                 if let Some(c) = cur {
                     let s = &mut self.sessions[c];
-                    if (stage == "roam_end" || stage == "complete") && s.t_end.is_some_and(|e| t - e < 5.0) {
+                    if (stage == "roam_end" || stage == "complete")
+                        && s.t_end.is_some_and(|e| (0.0..5.0).contains(&(t - e)))
+                    {
+                        // Some drivers report the target only in roaming_end, after MSM connected.
+                        if s.kind == "roam" && s.bssid.is_empty() && !bssid.is_empty() {
+                            s.bssid = bssid.into();
+                            if bssid.eq_ignore_ascii_case(&s.bssid_from) {
+                                s.kind = "connect".into();
+                            }
+                        }
+                        if stage == "complete" && reason_code.is_some_and(|c| c != 0) && s.result == "ok" {
+                            finish(s, t, "fail", reason, reason_code);
+                            self.linked = false;
+                        }
                         s.stages.push(Stage {
                             t,
                             stage: stage.into(),
@@ -397,6 +421,11 @@ impl SessionTracker {
             }
             _ => cur.expect("активная сессия"),
         };
+        let previous_ssid = if self.sessions[i].kind == "roam" {
+            self.previous_link().map(|s| s.ssid.clone())
+        } else {
+            None
+        };
         let (ip_now, lease_now) = (self.ip.clone(), self.lease);
         let s = &mut self.sessions[i];
         if !ssid.is_empty() && s.ssid.is_empty() {
@@ -410,11 +439,23 @@ impl SessionTracker {
             stage: stage.into(),
             detail: reason.into(),
         });
-        let mut linked = None;
-        match stage {
-            "connected" | "complete" | "roam_end" => linked = Some(s.result != "fail"),
-            "disconnected" | "disassociating" | "fail" => linked = Some(false),
-            _ => {}
+        // The target may be known only at MSM connected. Keep its original source
+        // for the UI, but account for a same-AP reassociation as a connection.
+        let was_roam = s.kind == "roam";
+        let terminal = matches!(
+            stage,
+            "connected" | "complete" | "roam_end" | "fail" | "disconnected" | "disassociating"
+        );
+        if was_roam && terminal {
+            let changed_network =
+                previous_ssid.is_some_and(|prev| !prev.is_empty() && !s.ssid.is_empty() && prev != s.ssid);
+            let same_ap = !s.bssid.is_empty() && s.bssid.eq_ignore_ascii_case(&s.bssid_from);
+            if same_ap || changed_network {
+                s.kind = "connect".into();
+                if changed_network {
+                    s.bssid_from.clear();
+                }
+            }
         }
         match stage {
             "associated" => s.t_assoc_done = Some(t),
@@ -425,7 +466,7 @@ impl SessionTracker {
                     s.ip_at_connect = ip_now;
                     s.lease_at_connect = lease_now;
                 }
-                if s.kind == "roam" {
+                if was_roam {
                     finish(s, t, "ok", "", None);
                 }
             }
@@ -463,8 +504,8 @@ impl SessionTracker {
             _ => {}
         }
         let (done, connected, id) = (s.result != "in_progress", s.t_connected.is_some(), s.id);
-        if let Some(l) = linked {
-            self.linked = l;
+        if terminal {
+            self.linked = connected && s.result != "fail";
         }
         if done && self.open == Some(id) {
             self.open = if connected { Some(id) } else { None }; // подключённую держим для IP

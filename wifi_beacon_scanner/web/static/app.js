@@ -943,10 +943,12 @@ function renderSessions() {
   if (f === 'bad') list = list.filter((s) => s.result === 'fail' || s.result === 'aborted');
   const rows = list.slice(0, 300).map((s) => {
     const lim = SES_LIMITS[s.kind] || SES_LIMITS.connect;
+    const reconnect = s.kind === 'connect' && s.bssid_from && s.bssid_from.toLowerCase() === s.bssid.toLowerCase();
+    const label = reconnect ? (LANG === 'en' ? 'reconnection' : 'переподключение') : SES_KIND[s.kind] || s.kind;
     const from = s.kind === 'roam' && s.bssid_from ? `<span class="mono">${esc(s.bssid_from.slice(-8))}</span> → ` : '';
     const onex = s.onex_status_ru ? `<span class="${s.onex_status === 3 ? 'good' : s.onex_status === 4 || s.onex_status === 2 ? 'bad' : ''}">${esc(s.onex_status_ru.split(' (')[0])}</span>${s.eap_name ? ' <span class="mut">' + esc(s.eap_name) + '</span>' : ''}` : '<span class="mut">—</span>';
     const res = `<span class="evk ${s.result === 'ok' ? '' : s.result === 'in_progress' ? 'warning' : 'critical'}">${esc(SES_RES[s.result] || s.result)}</span>`;
-    return `<tr class="sesr${S.sesSel === s.id ? ' sel' : ''}" data-ses="${s.id}" tabindex="0"><td class="num">${fmtClock(s.t_start)}</td><td>${esc(SES_KIND[s.kind] || s.kind)}</td><td>${res}</td>` +
+    return `<tr class="sesr${S.sesSel === s.id ? ' sel' : ''}" data-ses="${s.id}" tabindex="0"><td class="num">${fmtClock(s.t_start)}</td><td>${esc(label)}</td><td>${res}</td>` +
       `<td>${from}<span class="mono">${esc((s.bssid || '').slice(-8))}</span> <span class="mut">${esc(bssLabel(s.bssid))}</span></td>` +
       msCell(s.assoc_ms, SES_LIMITS.assoc) + msCell(s.auth_ms, s.kind === 'roam' ? SES_LIMITS.auth_roam : SES_LIMITS.auth_connect) +
       msCell(s.total_ms, lim) + msCell(s.ip_ms, SES_LIMITS.ip) + `<td>${onex}</td><td class="wrapcell">${esc(s.reason || s.ip_note || '')}</td></tr>`;
@@ -1450,6 +1452,7 @@ function diffCount() {
 }
 
 function renderPanel() {
+  if (S.data) Measurement.render(S.data, S.sel, S.tab);
   const body = $('panelBody');
   for (const t of document.querySelectorAll('#tabs [role=tab]')) {
     const on = t.dataset.tab === S.tab;
@@ -1582,6 +1585,7 @@ function handleState(d) {
   if (prevIfaces !== JSON.stringify(d.interfaces)) {
     $('iface').innerHTML = d.interfaces.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join('');
   }
+  Measurement.render(d, S.sel, S.tab);
   $('scan').disabled = d.scanning;
   $('scan').textContent = d.scanning ? T('Сканирую…') : T('Сканировать');
   $('status').textContent = d.taken_at ? T('обновлено {t}', {t: fmtTime(d.taken_at)}) : '';
@@ -1591,7 +1595,7 @@ function handleState(d) {
   else if (['scan', 'link'].includes($('banner').dataset.src)) banner('');
   if (document.activeElement !== $('focus')) $('focus').value = d.focus.join(', ');
   const cs = d.conn && d.conn.samples, sv = d.survey || {};
-  const sig = JSON.stringify([d.scan_count, d.scanning, d.error, d.taken_at, d.focus, d.weak_rssi, S.sel, d.baseline,
+  const sig = JSON.stringify([d.revision, d.scan_count, !d.taken_at && d.scanning, d.error, d.taken_at, d.focus, d.weak_rssi, S.sel, d.baseline,
     d.conn && d.conn.current && d.conn.current.bssid, sv.rev]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
   else if (S.tab === 'conn' && cs && cs.length && cs[cs.length - 1][0] !== S.connT) renderPanel();   // журнал живёт раз в секунду
@@ -1602,15 +1606,21 @@ function handleState(d) {
   if (cs && cs.length) S.connT = cs[cs.length - 1][0];
 }
 
+let refreshing = false, refreshQueued = false;
 async function refresh() {
+  if (refreshing) { refreshQueued = true; return false; }
+  refreshing = true;
   try {
-    const r = await api('/api/state');
+    const r = await api('/api/state?since=' + (S.data?.revision || 0));
     if (!r.ok) throw new Error((r.data && r.data.error) || 'HTTP ' + r.status);
-    handleState(r.data);
+    handleState(Measurement.merge(S.data, r.data));
     return true;
   } catch (e) {
     banner(T('Нет связи с программой ({e}). Если окно долго было свёрнуто, подожди пару секунд; если сообщение не уходит - программа закрыта, запусти её снова.', {e: e.message}), true, null, 'link');
     return false;
+  } finally {
+    refreshing = false;
+    if (refreshQueued) { refreshQueued = false; refresh(); }
   }
 }
 

@@ -41,6 +41,7 @@ STATIC_FILES = {
     "/eap.js": ("eap.js", "text/javascript; charset=utf-8"),
     "/doc.js": ("doc.js", "text/javascript; charset=utf-8"),
     "/lab.js": ("lab.js", "text/javascript; charset=utf-8"),
+    "/measurement.js": ("measurement.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
