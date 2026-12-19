@@ -7,6 +7,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-19
+
+### Added
+- The AP tests tab shows capabilities for the selected access point, differences across BSSIDs on the same SSID, roaming statistics and Windows EAP-TLS events.
+- Inspect WLAN profile XML and analyse supported events from PCAP and PCAPNG files locally. Export all five sections as a standalone HTML report with A4 print styles.
+- Beacon details now include operating classes, EIRP, RM, WMM, MU-EDCA and HE MAC/PHY flags.
+
+### Changed
+- Band indicators match the filter colours. AP tests highlight the selected network and active section. Long hex values wrap between bytes.
+
+### Fixed
+- PDF export waits for printing to finish when Edge delegates it to a child process.
+- Demo sessions now initialise when a snapshot lacks the demo network.
+
+## [2.2.0-beta.3] - 2026-12-19
+
+### Changed
+- Band indicators match the filter colours in light and dark themes.
+- AP tests highlight the selected network, active section and report action. Long hex values wrap between bytes.
+
+## [2.2.0-beta.2] - 2026-12-18
+
+### Added
+- Export all five AP tests views as a self-contained HTML report with A4 print styles.
+- Reconstruct EAP-TLS attempts from WLAN-AutoConfig, including restarts and incomplete attempts. Windows can also flag nearby RasTls 100 events by time.
+
+### Fixed
+- Wait for the PDF when Edge hands printing to a child process and exits early.
+
+## [2.2.0-beta.1] - 2026-12-18
+
+### Added
+- AP tests for selected BSSIDs, raw IE evidence and cross-BSSID checks.
+- Windows roaming metrics, WLAN profile inspection with EAP-TLS trust warnings and offline PCAP/PCAPNG event analysis.
+- Extended Beacon details for operating classes, EIRP, RM flags, WMM, MU-EDCA and HE MAC / PHY flags.
+- Fixed demo session initialization for snapshots without the demo SSID.
+
 ## [2.1.0] - 2026-12-17
 
 ### Changed
@@ -206,7 +243,11 @@ reference scans in `contract/`.
   utilization, signal over time, connection journal, floor plan survey, findings, beacon, compare), PDF/Excel/
   HTML/CSV/JSON reports, color themes.
 
-[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.2.0
+[2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...f91f843
+[2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d
+[2.2.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.1.0...864d84d
 [2.1.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.1.0
 [2.0.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.1
 [2.0.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.0.0

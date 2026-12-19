@@ -6,6 +6,7 @@ use crate::json::Value;
 pub const THEMES: &[&str] = &["auto", "light", "dark", "nord", "solar", "paper", "contrast"];
 const TABS: &[&str] = &[
     "channels", "overview", "util", "signal", "conn", "sessions", "winlog", "survey", "findings", "beacon", "compare",
+    "lab",
 ];
 
 fn col_name(s: &str) -> bool {

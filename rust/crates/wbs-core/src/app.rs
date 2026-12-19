@@ -42,6 +42,10 @@ pub const LOCATION_HINT: &str =
 расположению». Скан повторится сам.";
 
 const INDEX_HTML: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/index.html");
+const CAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/cap.js");
+const EAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/eap.js");
+const DOC_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/doc.js");
+const LAB_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/lab.js");
 const APP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.js");
 const I18N_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/i18n.js");
 const APP_CSS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.css");
@@ -93,6 +97,10 @@ pub trait Backend: Send + Sync {
     }
     /// Позиция «ноутбука» на плане обхода (только демо).
     fn set_position(&self, _x: f64, _y: f64) {}
+    /// Optional RasTls event 100 timestamps for EAP type 13.
+    fn tls_times(&self, _hours: f64) -> Option<Vec<f64>> {
+        None
+    }
     /// События журнала WLAN-AutoConfig/Operational за последние `hours` часов, новые первыми.
     fn read_winlog(&self, _hours: f64) -> Result<Vec<Value>, String> {
         Err(tr("журнал Windows недоступен для этого источника данных"))
@@ -1027,6 +1035,7 @@ impl App {
                 200,
                 &obj(vec![
                     ("events", Value::Arr(events)),
+                    ("tls_times", self.backend.tls_times(hours).into()),
                     ("error", "".into()),
                     ("hours", hours.into()),
                 ]),
@@ -1057,6 +1066,10 @@ impl App {
                 );
                 Reply::new(200, "text/html; charset=utf-8", html.into_bytes())
             }
+            "/cap.js" => Reply::new(200, "text/javascript; charset=utf-8", CAP_JS.to_vec()),
+            "/eap.js" => Reply::new(200, "text/javascript; charset=utf-8", EAP_JS.to_vec()),
+            "/doc.js" => Reply::new(200, "text/javascript; charset=utf-8", DOC_JS.to_vec()),
+            "/lab.js" => Reply::new(200, "text/javascript; charset=utf-8", LAB_JS.to_vec()),
             "/app.js" => Reply::new(200, "text/javascript; charset=utf-8", APP_JS.to_vec()),
             "/i18n.js" => Reply::new(200, "text/javascript; charset=utf-8", I18N_JS.to_vec()),
             "/app.css" => Reply::new(200, "text/css; charset=utf-8", APP_CSS.to_vec()),

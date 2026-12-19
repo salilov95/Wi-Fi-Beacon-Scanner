@@ -36,7 +36,7 @@ ADVICE_BANDS = ("2.4", "5")
 
 
 PREF_THEMES = {"auto", "light", "dark", "nord", "solar", "paper", "contrast"}
-PREF_TABS = {"channels", "overview", "util", "signal", "conn", "sessions", "winlog", "survey", "findings", "beacon", "compare"}
+PREF_TABS = {"channels", "overview", "util", "signal", "conn", "sessions", "winlog", "survey", "findings", "beacon", "compare", "lab"}
 _COL_RE = re.compile(r"^[a-z_]{1,24}$")
 
 

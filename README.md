@@ -33,6 +33,8 @@
   <img src="docs/images/en/main.png" alt="Main window: network table and 2.4 GHz channel spectrum">
 </p>
 
+**New in 2.2.0** — select a BSSID and open [AP tests](docs/en/ap-tests.md) to compare access points on the same network, inspect roaming and EAP-TLS events, and save a standalone HTML report.
+
 ## Features
 
 - **Network table** - every access point on 2.4, 5 and 6 GHz: signal and trend, channel and width, security
@@ -187,7 +189,7 @@ Download from the [Releases](https://github.com/salilov95/Wi-Fi-Beacon-Scanner/r
 Silent install (SCCM, Intune, GPO, PDQ):
 
 ```
-WiFiBeaconScanner2-Setup-2.1.0.exe /S
+WiFiBeaconScanner2-Setup-2.2.0.exe /S
 ```
 
 Windows 10/11 with WebView2 (built into Windows 11 and current Windows 10). The files are not code-signed, so

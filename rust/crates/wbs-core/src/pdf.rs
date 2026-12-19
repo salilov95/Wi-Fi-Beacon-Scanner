@@ -183,8 +183,10 @@ fn print(exe: &Path, dir: &Path, html: &str, timeout: Duration) -> Result<Vec<u8
         .map_err(|e| e.to_string())?;
     let t0 = Instant::now();
     let (mut last_size, mut stable_since): (Option<u64>, Option<Instant>) = (None, None);
+    let mut launcher_exit = None;
     while t0.elapsed() < timeout {
-        let exited = matches!(child.try_wait(), Ok(Some(_)));
+        let status = child.try_wait().ok().flatten();
+        let exited = status.is_some();
         if pdf_ready(&out) {
             let size = std::fs::metadata(&out).map(|m| m.len()).ok();
             if size == last_size {
@@ -196,8 +198,12 @@ fn print(exe: &Path, dir: &Path, html: &str, timeout: Duration) -> Result<Vec<u8
                 last_size = size;
                 stable_since = None;
             }
-        } else if exited {
-            break;
+        } else if let Some(code) = status {
+            // Edge can delegate printing and exit successfully before the PDF exists.
+            let since = launcher_exit.get_or_insert_with(Instant::now);
+            if !code.success() || since.elapsed() >= Duration::from_secs(5) {
+                break;
+            }
         }
         std::thread::sleep(Duration::from_millis(200));
     }

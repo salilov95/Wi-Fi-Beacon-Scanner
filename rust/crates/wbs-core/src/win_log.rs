@@ -146,9 +146,33 @@ fn message(meta: Evt, ev: Evt) -> String {
 
 /// События за последние `hours` часов, новые первыми, не больше `limit`.
 pub fn read_events(hours: f64, limit: usize) -> Result<Vec<Value>, String> {
+    read_channel(hours, limit, CHANNEL, PUBLISHER, "")
+}
+
+/// RasTls 100 has no SSID. Only forward timestamps for EAP type 13.
+pub fn tls_times(hours: f64) -> Option<Vec<f64>> {
+    let source = "Microsoft-Windows-EapMethods-RasTls";
+    let name = format!("{source}/Operational");
+    let rows = read_channel(hours, 2000, &name, source, "EventID=100 and ").ok()?;
+    Some(
+        rows.iter()
+            .filter_map(|row| {
+                let kind = row.get("data")?.get("uint1")?.as_str()?;
+                if kind != "13" {
+                    return None;
+                }
+                row.get("t")?.as_f64()
+            })
+            .collect(),
+    )
+}
+
+fn read_channel(hours: f64, limit: usize, channel: &str, provider: &str, filter: &str) -> Result<Vec<Value>, String> {
     let ms = (hours * 3600.0 * 1000.0) as i64;
-    let query = wide(&format!("*[System[TimeCreated[timediff(@SystemTime) <= {ms}]]]"));
-    let path = wide(CHANNEL);
+    let query = wide(&format!(
+        "*[System[{filter}TimeCreated[timediff(@SystemTime) <= {ms}]]]"
+    ));
+    let path = wide(channel);
     let q = unsafe {
         EvtQuery(
             std::ptr::null_mut(),
@@ -159,14 +183,14 @@ pub fn read_events(hours: f64, limit: usize) -> Result<Vec<Value>, String> {
     };
     if q.is_null() {
         let err = unsafe { GetLastError() };
-        let ch = Arg::S(CHANNEL.into());
+        let ch = Arg::S(channel.into());
         return Err(match err {
             ERROR_ACCESS_DENIED => trf("нет прав на чтение журнала %s", &[ch]),
             ERROR_EVT_CHANNEL_NOT_FOUND => trf("журнал %s не найден (нет службы WLAN?)", &[ch]),
             _ => trf("не удалось открыть журнал %s (код %d)", &[ch, Arg::I(err as i64)]),
         });
     }
-    let publisher = wide(PUBLISHER);
+    let publisher = wide(provider);
     let meta = unsafe { EvtOpenPublisherMetadata(std::ptr::null_mut(), publisher.as_ptr(), std::ptr::null(), 0, 0) };
     let mut out = vec![];
     let mut arr: [Evt; 64] = [std::ptr::null_mut(); 64];

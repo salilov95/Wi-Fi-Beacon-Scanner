@@ -26,6 +26,17 @@ The window opens `http://wbs.localhost/`, which is not a network address: Tauri 
 the app through the custom `wbs` protocol, and `wbs_core::app::App::handle` answers with the same JSON as the 1.x
 server. That is why parity with 1.x is checked by comparing API answers (`tools/compare_state.py`).
 
+### AP validation implementation · 2.2.0
+
+Tracking [#15](https://github.com/salilov95/Wi-Fi-Beacon-Scanner/issues/15) · [Acceptance procedure](ap-tests.md)
+
+- Keep the row contract and snapshot schema unchanged. Both servers expose the same static modules. The Beacon tree keeps the original bytes. UI-only fields are calculated by `lab.js` and copied with the decoded tree.
+- The capture reader in `cap.js` consumes user-selected buffers in the web view. It checks lengths, caps events, discards frame contents and keeps only evidence needed for the current view. It adds no native dependency. It covers a subset of frames. Use a full dissector for formal review.
+- Keep claims separate. A profile describes intent. ONEX reports a Windows result. A matching request and response show an exchange. End-to-end authentication and authorization require an AAA record and a client check.
+- `eap.js` correlates Windows events by time and connection identifiers. `doc.js` builds a standalone HTML report from the five AP tests sections.
+- Run `node tests/ap_validation.cjs` with Node 18+ from the repository root. The Python suite runs it when Node is available. Tests construct IE bytes, both PCAP byte orders, radiotap, PCAPNG, protected frames, negative cases, timing and echo statistics.
+- Verify both languages, theme contrast, hidden SSID isolation, empty sessions, malformed input, profile mismatch and snapshot loading before release. Never commit production captures, WLAN profiles or identifiers.
+
 ### Build and tests
 
 The core builds anywhere with Rust (stable; CI uses the version pinned in `.github/workflows/rust.yml`):
