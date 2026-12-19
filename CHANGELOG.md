@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.0-beta.1] - 2026-12-20
+
+### Added
+- Live scan status shows Windows confirmation, elapsed time, the selected BSS age, skipped cached entries and missing reception times.
+- AP tests check PMF flags for SAE, OWE and 6 GHz when the RSN capabilities are available.
+
+### Fixed
+- Driver errors and cache-only results preserve the previous snapshot. Entries received before the request stay out of history and survey points.
+- The journal filters notifications by adapter. Reassociating with the same BSSID no longer counts as a roam. Disconnects reset ping-pong tracking.
+- Opening a file wins over an in-flight scan. Polling skips the BSS table and history until data changes.
+- Update checks recognise a stable release that follows a beta with the same numeric version.
+
 ## [2.2.0] - 2026-12-19
 
 ### Added
@@ -243,7 +255,8 @@ reference scans in `contract/`.
   utilization, signal over time, connection journal, floor plan survey, findings, beacon, compare), PDF/Excel/
   HTML/CSV/JSON reports, color themes.
 
-[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0-beta.1...HEAD
+[2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...feature/measurement-reliability
 [2.2.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.2.0
 [2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...f91f843
 [2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d

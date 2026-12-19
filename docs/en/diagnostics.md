@@ -2,6 +2,17 @@
 
 [← README](../../README.md) · [Русский](../ru/diagnostics.md)
 
+## Windows scan freshness in 2.3.0 beta
+
+After [WlanScan](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanscan) the window waits up to four seconds for a notification from the selected adapter. An empty list can trigger up to six additional seconds of retries.
+
+- **Scan confirmed** means Windows reported completion for this adapter. The notification has no request ID. The scanner also checks each [Windows reception timestamp](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_bss_entry).
+- **Selected BSS age** measures time since reception on the host. A missing or invalid timestamp gives an unknown age. These rows appear only after a confirmed scan.
+- **Timeout** or **No Windows notification** limits the new snapshot to rows received between the request and list retrieval.
+- **Showing previous snapshot** indicates a failed scan or insufficient evidence of fresh data. Check the snapshot time before exporting. A survey point waiting for that scan gets an error.
+
+Saved JSON remains compatible with 2.2.0. Reception times and notification status are live only. Physical radio counts remain estimates based on BSSID, band, channel, width and centre frequency.
+
 ## What is checked (the Problems tab)
 
 29 checks in total. In the app every problem comes with an explanation and a "what to check" hint.
