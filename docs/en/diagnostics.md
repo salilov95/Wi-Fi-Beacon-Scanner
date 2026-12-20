@@ -13,6 +13,14 @@ After [WlanScan](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-
 
 Saved JSON remains compatible with 2.2.0. Reception times and notification status are live only. Physical radio counts remain estimates based on BSSID, band, channel, width and centre frequency.
 
+### Adapters, files and survey points
+
+Starting with 2.3.0-beta.2 the adapter selection follows the same device until the window closes. After connecting a new adapter, run a scan to refresh the list. Numbers distinguish adapters with identical names. The status bar indicates when the visible data comes from another adapter.
+
+Opening JSON turns off auto-scan. The file stays visible until a scan succeeds. A successful scan after a file import or adapter switch starts a new signal history. Save the original snapshot as a baseline for comparison. If a scan changes the snapshot before export, check the table and repeat the export.
+
+Each survey point uses the adapter selected when clicking the plan. If a scan is already running, the point waits for a separate scan. In view mode, select a point to check scan time, adapter or the reason for a failed measurement. Older projects can lack these fields.
+
 ## What is checked (the Problems tab)
 
 29 checks in total. In the app every problem comes with an explanation and a "what to check" hint.

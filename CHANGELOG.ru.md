@@ -6,6 +6,15 @@
 
 ## [Не выпущено]
 
+## [2.3.0-beta.2] - 2026-12-20
+
+### Исправлено
+- В Windows выбор адаптера привязан к его GUID. При изменении порядка устройств скан остаётся на выбранном адаптере. После отключения устройства окно сообщает об этом.
+- Первый успешный замер после открытия JSON или смены адаптера начинает отдельную историю сигнала.
+- Точка обхода, добавленная во время скана, ожидает отдельного замера на выбранном адаптере. Проект сохраняет номера точек, время скана, адаптер и причину ошибки.
+- Окно проверяет актуальность снимка перед экспортом. В PDF, HTML и Excel из файла больше не попадают текущие сессии, журнал и обход ноутбука.
+- Исправлен учёт быстрых возвратов после переподключения. Незавершённые попытки подключения закрываются по тайм-ауту даже без следующего события Windows.
+
 ## [2.3.0-beta.1] - 2026-12-20
 
 ### Добавлено
@@ -254,8 +263,9 @@
   (каналы, обзор, утилизация, сигнал во времени, журнал подключения, обход по плану этажа, находки,
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
-[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0-beta.1...HEAD
-[2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...feature/measurement-reliability
+[Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/5a29820...HEAD
+[2.3.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/32e8092...5a29820
+[2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...32e8092
 [2.2.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.2.0
 [2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...f91f843
 [2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d

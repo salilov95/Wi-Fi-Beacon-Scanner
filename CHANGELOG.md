@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.0-beta.2] - 2026-12-20
+
+### Fixed
+- Windows adapter selection follows the device GUID across reordering. Unplugging a device displays an error and keeps the previous snapshot.
+- The first successful scan after loading JSON or switching adapters starts a separate signal history.
+- A survey point placed during a scan waits for a new scan on the selected adapter. Projects retain point numbers, scan time, adapter and error details.
+- The window checks the snapshot revision before exporting. PDF, HTML and Excel reports from a file omit the laptop's live journal, sessions and survey.
+- Reconnection breaks ping-pong sequences. Incomplete connection attempts expire even without further Windows notifications.
+
 ## [2.3.0-beta.1] - 2026-12-20
 
 ### Added
@@ -255,8 +264,9 @@ reference scans in `contract/`.
   utilization, signal over time, connection journal, floor plan survey, findings, beacon, compare), PDF/Excel/
   HTML/CSV/JSON reports, color themes.
 
-[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0-beta.1...HEAD
-[2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...feature/measurement-reliability
+[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/5a29820...HEAD
+[2.3.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/32e8092...5a29820
+[2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...32e8092
 [2.2.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.2.0
 [2.2.0-beta.3]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/c6ce46d...f91f843
 [2.2.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/864d84d...c6ce46d
