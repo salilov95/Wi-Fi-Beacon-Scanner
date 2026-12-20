@@ -170,3 +170,18 @@ fn late_completion_can_resolve_unknown_target_or_report_failure() {
     t.stage(3.4, "associating", "OFFICE", A, None, "");
     assert_eq!(t.sessions.back().unwrap().kind, "connect");
 }
+
+#[test]
+fn silent_attempt_expires_without_a_new_notification() {
+    let mut t = joined();
+    t.stage(2.0, "associating", "OFFICE", B, None, "");
+    t.advance(123.0);
+    assert_eq!(t.sessions.back().unwrap().result, "aborted");
+    t.stage(124.0, "associating", "OFFICE", A, None, "");
+    assert_eq!(t.sessions.back().unwrap().kind, "connect");
+    t.stage(124.2, "connected", "OFFICE", A, None, "");
+    t.advance(250.0);
+    assert_eq!(t.sessions.back().unwrap().result, "ok");
+    assert_eq!(t.sessions.back().unwrap().total_ms(), Some(200));
+    assert!(t.last_connected(123.0, 30.0).is_none());
+}

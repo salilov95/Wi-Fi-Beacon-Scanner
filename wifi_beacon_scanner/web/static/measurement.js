@@ -6,11 +6,20 @@ const Measurement = (() => {
     return {...previous, ...reply, partial:false};
   }
 
-  function describe(d, selected, tab, auto, lang) {
+  function describe(d, selected, tab, auto, lang, adapter = d.measured_interface) {
     const m = d.measurement;
     const L = (ru, en) => lang === 'en' ? en : ru;
     const parts = [];
     if (d.error && d.taken_at) parts.push([L('Показан предыдущий снимок', 'Showing previous snapshot'), true]);
+    if (d.loaded_file) {
+      parts.push([L('Снимок из файла', 'Snapshot from file') + (d.adapter ? ' · ' + d.adapter : '')]);
+      if (d.taken_at) {
+        const date = new Date(d.taken_at);
+        if (!isNaN(date)) parts.push([date.toLocaleString(lang === 'en' ? 'en-GB' : 'ru-RU')]);
+      }
+    } else if (d.taken_at && adapter !== d.measured_interface && d.measured_interface != null) {
+      parts.push([L('Данные другого адаптера · ', 'Showing another adapter · ') + d.adapter, true]);
+    }
     if (m) {
       if (!d.error) {
         const confirmed = m.mode === 'confirmed';
@@ -41,7 +50,7 @@ const Measurement = (() => {
 
   function render(d, selected, tab) {
     const el = document.getElementById('measurement');
-    const parts = describe(d, selected, tab, document.getElementById('auto').checked, LANG);
+    const parts = describe(d, selected, tab, document.getElementById('auto').checked, LANG, Number(document.getElementById('iface').value || 0));
     const key = JSON.stringify(parts);
     if (key === el.dataset.key) return;
     el.dataset.key = key;

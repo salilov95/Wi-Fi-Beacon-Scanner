@@ -104,14 +104,16 @@ const WbsLab = (() => {
       nr: r.length === 5 ? !!(r[0]&2) : null, btm: v.length >= 3 ? !!(v[2]&8) : null,
       country: get(7).join(' '), security:b.security, pmf:rsn ? b.pmf : null, beacon:b.beacon, ciphers:b.ciphers};
   }
-  function metrics(ss) {
+  function metrics(ss, sequence = ss, events = []) {
     const ok = ss.filter(s => s.result === 'ok');
     const times = ok.map(s => s.total_ms).filter(x => Number.isFinite(x) && x >= 0).sort((a,b) => a-b);
     const returns = ss.filter((s,i) => {
       const p = ss[i-1];
-      return p && p.result === 'ok' && s.result === 'ok' && s.bssid && s.bssid_from &&
-        s.bssid !== s.bssid_from && s.bssid === p.bssid_from && s.bssid_from === p.bssid &&
-        s.t_start >= p.t_start && s.t_start - p.t_start <= 30;
+      if (!p || p.result !== 'ok' || s.result !== 'ok' || sequence[sequence.indexOf(s)-1] !== p) return false;
+      const from = s.bssid_from?.toLowerCase(), to = s.bssid?.toLowerCase();
+      return from && to && from !== to && to === p.bssid_from?.toLowerCase() && from === p.bssid?.toLowerCase() &&
+        s.t_start >= p.t_start && s.t_start - p.t_start <= 30 && !events.some(e =>
+          ['disconnected','ssid_change'].includes(e.kind) && e.t >= p.t_start && e.t <= s.t_start);
     }).length;
     return {ok:ok.length, returns, n:times.length, p95:times[Math.ceil(times.length*.95)-1],
       max:times.at(-1), mean:times.length ? Math.round(times.reduce((a,b) => a+b,0)/times.length) : null};
@@ -173,8 +175,12 @@ const WbsLab = (() => {
       return raw ? 'hex:'+raw : 'text:'+x.ssid;
     };
     const group = !b ? [] : b.hidden ? [b] : S.data.bss.filter(x => !x.hidden && key(x)===key(b));
-    const sessions = !b || b.hidden ? [] : (S.data.sessions?.sessions || []).filter(s=>s.ssid===b.ssid);
-    const empty = msg(L('Нет наблюдений для этой сети.','No observations for this network.'));
+    const separate = S.data.loaded_file || S.data.secondary_adapter;
+    const sequence = separate ? [] : (S.data.sessions?.sessions || []);
+    const sessions = !b || b.hidden ? [] : sequence.filter(s=>s.ssid===b.ssid);
+    const empty = separate && (active === 2 || active === 3)
+      ? msg(L('Журнал ноутбука относится к другому источнику данных.', 'The laptop journal belongs to a different source.'))
+      : msg(L('Нет наблюдений для этой сети.','No observations for this network.'));
     const evidence = L('Заявлено в Beacon / Probe Response. Прочерк означает, что данных нет.',
       'Advertised in Beacon / Probe Response. A dash means no evidence.');
     const cards = values => '<div class="labcards">'+values.map(([k,v])=>'<div>'+esc(k)+'<b>'+esc(v??'—')+'</b></div>').join('')+'</div>';
@@ -206,7 +212,7 @@ const WbsLab = (() => {
           'Class check uses global 5 GHz 20 MHz classes. Verify the original frames before reporting a fault.'));
     } else if (active === 2) {
       const ss = sessions.filter(s=>s.kind==='roam' && !(s.bssid && s.bssid_from &&
-        s.bssid.toLowerCase()===s.bssid_from.toLowerCase())), m = metrics(ss);
+        s.bssid.toLowerCase()===s.bssid_from.toLowerCase())), m = metrics(ss, sequence, S.data.conn?.events || []);
       body = msg(L('Время сессии Windows по SSID. Для проверки FT нужны кадры, для перерыва связи — тестовый трафик.',
         'Windows session times by SSID. Verify FT with frames and service interruption with traffic.')) +
         cards([[L('Успех / всего','OK / total'),m.ok+' / '+ss.length],['P95 · ms (n='+m.n+')',m.p95],
@@ -230,11 +236,11 @@ const WbsLab = (() => {
       else if (report) body += msg(L('Профиль WLAN не загружен.','No WLAN profile loaded.'));
       body += msg(L('EAP 13 — EAP-TLS. Профиль показывает настройки. Сверь издателя и номер сертификата полной сессии в RADIUS Live Logs.',
         'EAP 13 is EAP-TLS. The profile shows settings. Match issuer and serial in the full session in RADIUS Live Logs.')) +
-        WbsEap.view(S.winlog,b.hidden ? '' : b.ssid,{L,table,cards,msg}) +
+        (separate ? empty : WbsEap.view(S.winlog,b.hidden ? '' : b.ssid,{L,table,cards,msg})) +
         (sessions.length ? '<h4>'+L('Сессии приложения','Application sessions')+'</h4>'+table([L('Время','Time'),'BSSID','EAP','ONEX','Result','WLAN ID ±5 s'],
           sessions.slice(report ? 0 : -50).reverse().map(s=>[clock(s.t_start),s.bssid,s.eap_name||s.eap_type,s.onex_status_ru,s.result,
           (S.winlog?.events||[]).filter(e=>(e.ssid||e.data?.SSID)===b.ssid && e.t>=s.t_start-5 &&
-            e.t<=(s.t_end||s.t_start)+5).map(e=>e.id).join(', ')||'—'])) : report ? '' : empty);
+            e.t<=(s.t_end||s.t_start)+5).map(e=>e.id).join(', ')||'—'])) : report || separate ? '' : empty);
     } else {
       body = btn('pcap',L('Открыть PCAP / PCAPNG','Open PCAP / PCAPNG')) +
         btn('clear',L('Очистить импорт','Clear imports')) +

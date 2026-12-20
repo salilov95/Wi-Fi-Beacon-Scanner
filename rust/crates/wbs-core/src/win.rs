@@ -308,10 +308,78 @@ unsafe fn read_bss_list(p: *mut c_void) -> Result<Vec<(Bss, u64)>, ScanError> {
     parse_bss_list(std::slice::from_raw_parts(buf.0.cast::<u8>(), len))
 }
 
+// WlanEnumInterfaces can reorder identical adapters after a reconnect. Never
+// recycle a UI slot for a different GUID during the lifetime of this window.
+struct Adapter {
+    name: String,
+    guid: GUID,
+    present: bool,
+}
+
+#[derive(Default)]
+struct Adapters(Vec<Adapter>);
+
+impl Adapters {
+    fn update(&mut self, current: Vec<(String, GUID)>) {
+        for slot in &mut self.0 {
+            slot.present = false;
+        }
+        for (name, guid) in current {
+            if let Some(slot) = self.0.iter_mut().find(|a| a.guid == guid) {
+                slot.name = name;
+                slot.present = true;
+            } else {
+                self.0.push(Adapter {
+                    name,
+                    guid,
+                    present: true,
+                });
+            }
+        }
+    }
+
+    fn labels(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let mut label = a.name.clone();
+                if self.0.iter().any(|b| b.name == a.name && b.guid != a.guid) {
+                    label.push_str(&format!(" #{}", i + 1));
+                }
+                if !a.present {
+                    label.push_str(&pick(" (отключён)", " (unplugged)"));
+                }
+                label
+            })
+            .collect()
+    }
+
+    fn resolve(&self, index: usize) -> Result<(String, GUID), String> {
+        if self.0.is_empty() {
+            return Err(tr("Wi-Fi адаптеры не найдены"));
+        }
+        let Some(slot) = self.0.get(index) else {
+            return Err(trf(
+                "Нет адаптера с индексом %d (всего %d)",
+                &[Arg::I(index as i64), Arg::I(self.0.len() as i64)],
+            ));
+        };
+        if !slot.present {
+            return Err(pick(
+                "Адаптер отключён. Подключи его или выбери другой.",
+                "Adapter unavailable. Reconnect it or select another adapter.",
+            ));
+        }
+        Ok((self.labels()[index].clone(), slot.guid))
+    }
+}
+
 /// Источник данных 1.x `WindowsBackend`: скан через wlanapi.
 pub struct WindowsBackend {
     pub log_path: Option<PathBuf>,
     pub tz_offset_min: i32,
+    adapters: std::sync::Mutex<Adapters>,
 }
 
 impl WindowsBackend {
@@ -319,7 +387,11 @@ impl WindowsBackend {
         WindowsBackend {
             log_path,
             tz_offset_min,
+            adapters: std::sync::Mutex::default(),
         }
+    }
+    fn adapters(&self) -> std::sync::MutexGuard<'_, Adapters> {
+        self.adapters.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn log(&self, level: &str, msg: &str) {
         log_line(self.log_path.as_deref(), self.tz_offset_min, level, msg);
@@ -336,7 +408,8 @@ impl Backend for WindowsBackend {
         sink: std::sync::Arc<dyn ConnSink>,
         interface_index: usize,
     ) -> Result<Option<Box<dyn MonitorHandle>>, String> {
-        crate::win_conn::start(sink, interface_index).map(Some)
+        let adapter = self.adapters().resolve(interface_index)?;
+        crate::win_conn::start(sink, adapter).map(Some)
     }
 
     fn tls_times(&self, hours: f64) -> Option<Vec<f64>> {
@@ -348,7 +421,14 @@ impl Backend for WindowsBackend {
     }
 
     fn interfaces(&self) -> Result<Vec<String>, String> {
-        Ok(Session::open()?.interfaces()?.into_iter().map(|(d, _)| d).collect())
+        let current = Session::open()?.interfaces()?;
+        let mut slots = self.adapters();
+        slots.update(current);
+        Ok(slots.labels())
+    }
+
+    fn interface_labels(&self) -> Option<Vec<String>> {
+        Some(self.adapters().labels())
     }
 
     fn scan(&self, interface_index: usize, wait_s: f64) -> Result<Snapshot, ScanError> {
@@ -357,16 +437,13 @@ impl Backend for WindowsBackend {
 
     fn measured_scan(&self, interface_index: usize, wait_s: f64) -> Result<(Snapshot, Option<Measurement>), ScanError> {
         let s = Session::open().map_err(ScanError::new)?;
-        let ifaces = s.interfaces().map_err(ScanError::new)?;
-        if ifaces.is_empty() {
-            return Err(ScanError::new(tr("Wi-Fi адаптеры не найдены")));
-        }
-        let Some((desc, guid)) = ifaces.get(interface_index) else {
-            return Err(ScanError::new(trf(
-                "Нет адаптера с индексом %d (всего %d)",
-                &[Arg::I(interface_index as i64), Arg::I(ifaces.len() as i64)],
-            )));
+        let current = s.interfaces().map_err(ScanError::new)?;
+        let (desc, selected) = {
+            let mut slots = self.adapters();
+            slots.update(current);
+            slots.resolve(interface_index).map_err(ScanError::new)?
         };
+        let guid = &selected;
         let listener = ScanListener::register(&s, *guid);
         let started = now_unix();
         let rc = unsafe { WlanScan(s.0, guid, std::ptr::null(), std::ptr::null(), std::ptr::null_mut()) };
@@ -672,6 +749,29 @@ pub fn app_path(exe: &str) -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod scan_tests {
     use super::*;
+    #[test]
+    fn stable_slots_survive_reordering_removal_and_reinsertion() {
+        let id = |n| GUID {
+            data1: n,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        };
+        let adapter = |n| ("USB".to_string(), id(n));
+        let mut slots = Adapters::default();
+        slots.update(vec![adapter(1), adapter(2)]);
+        assert_ne!(slots.labels()[0], slots.labels()[1]);
+        slots.update(vec![adapter(2), adapter(1)]);
+        assert_eq!(slots.resolve(0).unwrap().1.data1, 1);
+        slots.update(vec![adapter(2), adapter(3)]);
+        assert!(slots.resolve(0).is_err());
+        assert_eq!(slots.resolve(1).unwrap().1.data1, 2);
+        slots.update(vec![adapter(1)]);
+        assert_eq!(slots.resolve(0).unwrap().1.data1, 1);
+        assert!(slots.resolve(1).is_err());
+        assert_eq!(slots.labels().len(), 3);
+    }
+
     #[test]
     fn validates_bss_entry_table_and_relative_ie_bounds() {
         use std::mem::{offset_of, size_of};

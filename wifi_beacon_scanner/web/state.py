@@ -192,6 +192,7 @@ class AppState:
         self.survey = Survey()             # обход с планом этажа
         self.monitor: Any = None
         self._scan_args = (0, 4.0)
+        self._history_adapter: Optional[int] = None
 
     # ---- настройки вида на диске ----
     def _load_prefs(self) -> Dict[str, Any]:
@@ -281,6 +282,7 @@ class AppState:
             self.history.clear()
             self._scan_times.clear()
             self.scan_count = 0
+            self._history_adapter = None
             self._apply(snap, record_history=True)
             self.error = None
 
@@ -356,6 +358,12 @@ class AppState:
             with self.lock:
                 self.error, self.error_kind = None, ""
                 self.last_scan_ms = int((time.time() - started) * 1000)
+                # Files and adapters are different observation sources, even with the same BSSIDs.
+                if self._history_adapter != idx:
+                    self.history.clear()
+                    self._scan_times.clear()
+                    self.scan_count = 0
+                    self._history_adapter = idx
                 self._log_scan(snap)
                 self._apply(snap, record_history=True)
                 self.conn.check_scan(time.time(), snap.bss)

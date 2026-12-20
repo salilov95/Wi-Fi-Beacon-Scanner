@@ -521,7 +521,7 @@ extern "system" fn on_notification(p: *const WlanNotificationData, _ctx: *mut c_
 
 struct Monitor {
     sink: Arc<dyn ConnSink>,
-    interface_index: usize,
+    adapter: (String, GUID),
     interval: f64,
     ip_tick: u64,
 }
@@ -712,19 +712,8 @@ impl Monitor {
             Ok(s) => s,
             Err(_) => return self.status(with_lang(lang, || tr("ошибка: не удалось открыть WLAN API"))),
         };
-        let ifaces = match s.interfaces() {
-            Ok(v) if !v.is_empty() => v,
-            Ok(_) => return self.status(with_lang(lang, || tr("Wi-Fi адаптер не найден"))),
-            Err(e) => return self.status(with_lang(lang, || trf("ошибка монитора: %s", &[Arg::S(e)]))),
-        };
-        let Some((desc, guid)) = ifaces.get(self.interface_index) else {
-            return self.status(with_lang(lang, || {
-                trf(
-                    "Нет адаптера с индексом %d (всего %d)",
-                    &[Arg::I(self.interface_index as i64), Arg::I(ifaces.len() as i64)],
-                )
-            }));
-        };
+        let (desc, selected) = self.adapter.clone();
+        let guid = &selected;
         QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let mut prev = 0u32;
         let (mut rc, mut mode) = (ERROR_ACCESS_DENIED, String::new());
@@ -772,6 +761,8 @@ impl Monitor {
                 c.add_sample(smp.clone());
             });
             self.drain(guid);
+            // Expire silent attempts even when no further stage notifications arrive.
+            self.sink.with_conn(&mut |c| c.sessions.advance(t));
             self.poll_ip(t, &gstr);
             match stop.recv_timeout(Duration::from_secs_f64(self.interval)) {
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -805,11 +796,11 @@ impl MonitorHandle for Handle {
 }
 
 /// Запуск монитора в своём потоке.
-pub fn start(sink: Arc<dyn ConnSink>, interface_index: usize) -> Result<Box<dyn MonitorHandle>, String> {
+pub(crate) fn start(sink: Arc<dyn ConnSink>, adapter: (String, GUID)) -> Result<Box<dyn MonitorHandle>, String> {
     let (tx, rx) = channel();
     let m = Monitor {
         sink,
-        interface_index,
+        adapter,
         interval: 1.0,
         ip_tick: 0,
     };

@@ -53,6 +53,13 @@ const s = {result:'ok',bssid:'b',bssid_from:'a',t_start:2,total_ms:12};
 assert.deepEqual(lab.metrics([s,{...s,bssid:'a',bssid_from:'b',t_start:5,total_ms:32},
   {...s,result:'fail',total_ms:99}]),{ok:2,returns:1,n:2,p95:32,max:32,mean:22});
 assert.equal(lab.metrics([]).n,0);
+const back = {...s,bssid:'A',bssid_from:'B',t_start:6};
+assert.equal(lab.metrics([s,back]).returns,1);
+assert.equal(lab.metrics([s,back],[s,{kind:'connect'},back]).returns,0);
+assert.equal(lab.metrics([s,back],[s,back],[{t:4,kind:'disconnected'}]).returns,0);
+assert.equal(lab.metrics([s,back],[s,back],[{t:7,kind:'disconnected'}]).returns,1);
+assert.match(measurement.describe({...first,loaded_file:true,measurement:null,adapter:'offline'},'a','lab',false,'en')[0][0],/from file/);
+assert.match(measurement.describe({...first,taken_at:'x',measured_interface:1,adapter:'USB'},'a','lab',false,'ru',0)[0][0],/другого адаптера/);
 
 function pcap(link, packets, big=false) {
   const view = new DataView(new ArrayBuffer(24+packets.reduce((a,b)=>a+16+b.length,0)));

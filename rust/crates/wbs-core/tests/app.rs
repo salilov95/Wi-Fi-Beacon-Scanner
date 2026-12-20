@@ -417,3 +417,151 @@ fn opening_a_file_wins_against_an_inflight_scan() {
     assert_eq!(s.get("scan_count"), Some(&Value::Int(1)));
     assert_eq!(s.get("last_scan_ms"), Some(&Value::Null));
 }
+
+const PLAN: &str = r#"{"mime":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="}"#;
+
+#[test]
+fn export_is_bound_to_the_table_and_file_is_separate_from_live_observations() {
+    use wbs_core::app::ConnSink;
+    use wbs_core::conn::ConnSample;
+    let a = app();
+    assert!(a.start_scan(0, 1.0));
+    wait_scan(&a);
+    let initial = call(&a, "GET", "/api/state?since=0", "").1;
+    let rev = initial.get("revision").unwrap().to_json();
+    let old = format!(r#"{{"revision":{rev}}}"#);
+    a.with_conn(&mut |c| {
+        c.add_sample(ConnSample {
+            t: 100.0,
+            state: "connected".into(),
+            ssid: "LOCAL_ONLY".into(),
+            bssid: "00:33:44:55:66:77".into(),
+            ..Default::default()
+        });
+    });
+    let html = a.handle("POST", "/api/export/html", old.as_bytes());
+    assert_eq!(html.status, 200);
+    assert!(String::from_utf8_lossy(&html.body).contains("LOCAL_ONLY"));
+    a.load_snapshot(Snapshot::from_json(&fixture("demo-office")).unwrap());
+    assert_eq!(a.handle("POST", "/api/export/html", old.as_bytes()).status, 409);
+    let file = call(&a, "GET", "/api/state?since=0", "").1;
+    assert_eq!(file.get("loaded_file"), Some(&Value::Bool(true)));
+    let body = format!(r#"{{"revision":{}}}"#, file.get("revision").unwrap().to_json());
+    let html = a.handle("POST", "/api/export/html", body.as_bytes());
+    let content = String::from_utf8(html.body).unwrap();
+    assert!(content.contains("Снимок из файла"));
+    assert!(!content.contains("LOCAL_ONLY"));
+    assert!(a.start_scan(0, 1.0));
+    let state = wait_scan(&a);
+    assert_eq!(state.get("scan_count"), Some(&Value::Int(1)));
+    assert!(state
+        .get("bss")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|b| b.get("seen") == Some(&Value::Int(1))));
+    assert!(a.start_scan(0, 1.0));
+    assert_eq!(wait_scan(&a).get("scan_count"), Some(&Value::Int(2)));
+    assert!(a.start_scan(1, 1.0));
+    assert_eq!(wait_scan(&a).get("scan_count"), Some(&Value::Int(1)));
+}
+
+#[test]
+fn a_point_queued_during_a_scan_uses_the_adapter_selected_at_click_time() {
+    use std::sync::mpsc::{channel, Receiver, Sender};
+    use std::sync::Mutex;
+    struct TwoAdapters {
+        signal: Sender<usize>,
+        release: Mutex<Receiver<()>>,
+    }
+    impl Backend for TwoAdapters {
+        fn name(&self) -> &str {
+            "windows"
+        }
+        fn interfaces(&self) -> Result<Vec<String>, String> {
+            Ok(vec!["A".into(), "B".into()])
+        }
+        fn scan(&self, idx: usize, _: f64) -> Result<Snapshot, ScanError> {
+            self.signal.send(idx).unwrap();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(8))
+                .unwrap();
+            let mut s = Snapshot::from_json(&fixture("demo-base")).unwrap();
+            s.interface = self.interfaces().unwrap()[idx].clone();
+            for b in &mut s.bss {
+                b.rssi = -50 - idx as i32;
+            }
+            Ok(s)
+        }
+    }
+    let (release, rx) = channel();
+    let (signal, started) = channel();
+    let a = app_with(
+        Config::default(),
+        Box::new(TwoAdapters {
+            signal,
+            release: Mutex::new(rx),
+        }),
+    );
+    assert_eq!(call(&a, "POST", "/api/survey/plan", PLAN).0, 200);
+    assert!(a.start_scan(0, 1.0));
+    assert_eq!(started.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+    let point = r#"{"x":0.1,"y":0.2,"interface":1}"#;
+    assert_eq!(call(&a, "POST", "/api/survey/point", point).0, 200);
+    assert_eq!(call(&a, "POST", "/api/survey/point", point).0, 400);
+    release.send(()).unwrap();
+    assert_eq!(started.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+    let points = || {
+        call(&a, "GET", "/api/survey/points", "")
+            .1
+            .get("points")
+            .unwrap()
+            .as_array()
+            .unwrap()[0]
+            .clone()
+    };
+    assert_eq!(points().get("status").unwrap().as_str(), Some("pending"));
+    release.send(()).unwrap();
+    let state = wait_scan(&a);
+    assert_eq!(state.get("adapter").unwrap().as_str(), Some("B"));
+    let point = points();
+    assert_eq!(point.get("status").unwrap().as_str(), Some("done"));
+    assert_eq!(point.get("adapter").unwrap().as_str(), Some("B"));
+    assert!(point.get("results").unwrap().to_json().contains("-51"));
+    let project = call(&a, "GET", "/api/survey/project", "").1;
+    assert_eq!(call(&a, "POST", "/api/survey/project", &project.to_json()).0, 200);
+    assert_eq!(points(), point);
+}
+
+#[test]
+fn survey_import_preserves_ids_and_errors_and_rejects_stale_measurements() {
+    let a = app();
+    assert_eq!(call(&a, "POST", "/api/survey/plan", PLAN).0, 200);
+    let mut project = call(&a, "GET", "/api/survey/project", "").1;
+    let Value::Obj(ref mut fields) = project else { panic!() };
+    fields.retain(|(key, _)| key != "points");
+    fields.push((
+        "points".into(),
+        parse(
+            r#"[{"id":7,"x":0.1,"y":0.5,"t":5,"scan_t":6,"adapter":"USB","status":"done"},
+        {"id":9,"x":0.3,"y":0.4,"t":9,"status":"failed","error":"missing","results":{"stale":["X","5",36,-60]}},
+        {"id":9,"x":0.4,"y":0.5,"t":11,"status":"pending"}]"#,
+        )
+        .unwrap(),
+    ));
+    assert_eq!(call(&a, "POST", "/api/survey/project", &project.to_json()).0, 200);
+    let d = call(&a, "GET", "/api/survey/points", "").1;
+    let pts = d.get("points").unwrap().as_array().unwrap();
+    assert_eq!(pts[0].get("id"), Some(&Value::Int(7)));
+    assert_eq!(pts[0].get("scan_t").unwrap().as_f64(), Some(6.0));
+    assert_eq!(pts[1].get("error").unwrap().as_str(), Some("missing"));
+    assert_eq!(pts[1].get("results").unwrap().to_json(), "{}");
+    assert_eq!(pts[2].get("id"), Some(&Value::Int(10)));
+    assert_eq!(pts[2].get("status").unwrap().as_str(), Some("failed"));
+    let (_, next) = call(&a, "POST", "/api/survey/point", r#"{"x":0.2,"y":0.5}"#);
+    assert_eq!(next.get("id"), Some(&Value::Int(11)));
+    wait_scan(&a);
+}

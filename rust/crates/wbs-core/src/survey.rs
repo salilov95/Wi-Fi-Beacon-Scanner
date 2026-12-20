@@ -90,6 +90,7 @@ pub struct Point {
     pub results: Vec<(String, (String, String, i64, i64))>,
     pub conn: Option<PointConn>,
     pub scan_t: Option<f64>,
+    pub adapter: Option<String>,
     pub error: Option<String>,
 }
 
@@ -129,6 +130,9 @@ impl Point {
         // поля, которые 1.x добавляет к точке после скана
         if let Some(t) = self.scan_t {
             kv.push(("scan_t".into(), t.into()));
+        }
+        if let Some(name) = &self.adapter {
+            kv.push(("adapter".into(), name.as_str().into()));
         }
         if let Some(e) = &self.error {
             kv.push(("error".into(), e.as_str().into()));
@@ -273,6 +277,7 @@ impl Survey {
             results: vec![],
             conn: None,
             scan_t: None,
+            adapter: None,
             error: None,
         };
         self.next_id += 1;
@@ -310,7 +315,11 @@ impl Survey {
 
     /// Результаты скана - точкам, созданным до его начала.
     pub fn fill(&mut self, scan_started: f64, bss: &[Bss], conn: Option<PointConn>) -> usize {
+        if !self.points.iter().any(|p| p.status == "pending" && p.t <= scan_started) {
+            return 0;
+        }
         let mut results: Vec<(String, (String, String, i64, i64))> = vec![];
+        let mut positions = std::collections::HashMap::<&str, usize>::new();
         for b in bss {
             let v = (
                 b.ssid_display(),
@@ -318,9 +327,11 @@ impl Survey {
                 b.channel() as i64,
                 b.rssi as i64,
             );
-            match results.iter_mut().find(|(k, _)| *k == b.bssid) {
-                Some(slot) => slot.1 = v,
-                None => results.push((b.bssid.clone(), v)),
+            if let Some(&i) = positions.get(b.bssid.as_str()) {
+                results[i].1 = v;
+            } else {
+                positions.insert(&b.bssid, results.len());
+                results.push((b.bssid.clone(), v));
             }
         }
         let mut n = 0;
@@ -425,6 +436,7 @@ impl Survey {
             Some(Value::Arr(a)) if a.len() <= MAX_POINTS => a.clone(),
             _ => return Err(tr("список точек повреждён")),
         };
+        let mut ids = std::collections::HashSet::new();
         for raw in &pts {
             if !matches!(raw, Value::Obj(_)) {
                 return Err(tr("точка повреждена"));
@@ -458,6 +470,29 @@ impl Survey {
                 _ => return Err(tr("результаты точки повреждены")),
             }
             let p = new.points.last_mut().expect("точка");
+            // Preserve labels after deleting an intermediate point. Legacy or
+            // duplicate IDs fall back to the next free number, never to HTML.
+            if let Some(id) = raw
+                .get("id")
+                .and_then(Value::as_i64)
+                .filter(|id| (1..=2_147_483_647).contains(id) && !ids.contains(id))
+            {
+                p.id = id;
+            }
+            ids.insert(p.id);
+            new.next_id = new.next_id.max(p.id + 1);
+            p.scan_t = raw
+                .get("scan_t")
+                .and_then(Value::as_f64)
+                .filter(|v| (0.0..1e15).contains(v));
+            p.error = raw
+                .get("error")
+                .and_then(Value::as_str)
+                .map(|s| cut(s.to_string(), 200));
+            p.adapter = raw
+                .get("adapter")
+                .and_then(Value::as_str)
+                .map(|s| cut(s.to_string(), 256));
             p.results = clean;
             p.conn = match raw.get("conn") {
                 Some(c @ Value::Obj(_)) => Some(PointConn {
@@ -473,6 +508,10 @@ impl Survey {
             p.status = if raw.get("status").and_then(Value::as_str) == Some("done") {
                 "done".into()
             } else {
+                // Incomplete points cannot contribute signal or association data.
+                p.results.clear();
+                p.conn = None;
+                p.scan_t = None;
                 "failed".into()
             };
         }

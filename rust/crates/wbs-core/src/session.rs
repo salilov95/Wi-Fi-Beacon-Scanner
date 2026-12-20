@@ -317,16 +317,21 @@ impl SessionTracker {
             } else {
                 let why = trf("нет исхода за %d с", &[Arg::I(SESSION_TIMEOUT_S as i64)]);
                 finish(s, t, "aborted", &why, None);
+                self.linked = false;
             }
         }
         Some(i)
+    }
+
+    pub fn advance(&mut self, now: f64) {
+        self.current(now);
     }
 
     /// Последняя сессия с подключением, если оно было не дольше `within` секунд назад.
     pub fn last_connected(&self, t: f64, within: f64) -> Option<usize> {
         for (i, s) in self.sessions.iter().enumerate().rev() {
             if let Some(tc) = s.t_connected {
-                return (t - tc <= within).then_some(i);
+                return (s.result != "fail" && (0.0..=within).contains(&(t - tc))).then_some(i);
             }
         }
         None
@@ -527,9 +532,9 @@ impl SessionTracker {
         identity: Option<i64>,
         restarted: bool,
     ) -> usize {
-        let open = self.idx(self.open).filter(|&i| {
+        let open = self.current(t).filter(|&i| {
             let s = &self.sessions[i];
-            s.result == "in_progress" || t - s.t_connected.unwrap_or(t) < 30.0
+            s.result == "in_progress" || s.t_connected.is_some_and(|tc| (0.0..30.0).contains(&(t - tc)))
         });
         let i = match open {
             Some(i) => i,
