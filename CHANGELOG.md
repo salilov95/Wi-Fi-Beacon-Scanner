@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-22
+
+### Added
+- Export a standalone HTML report from the Beacon tab for one BSSID. The report includes BSS parameters, decoded information elements and HEX with offsets, even for collapsed entries. Incomplete elements are flagged.
+- Press Ctrl+P in a browser to save a PDF. Use the embedded single-BSSID JSON snapshot to repeat the analysis.
+
+### Limitations
+- Windows supplies BSS data and information elements that may come from Beacon and Probe Response frames. The MAC header and FCS are unavailable.
+
+## [2.4.0-beta.1] - 2026-12-22
+
+### Added
+- Export a standalone HTML report for the selected BSSID from the Beacon tab. It includes BSS parameters, all available IE decodes, HEX with offsets and a reusable JSON snapshot. Print to PDF using Ctrl+P.
+
 ## [2.3.0] - 2026-12-22
 
 ### Added
@@ -279,7 +293,9 @@ reference scans in `contract/`.
   utilization, signal over time, connection journal, floor plan survey, findings, beacon, compare), PDF/Excel/
   HTML/CSV/JSON reports, color themes.
 
-[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.4.0
+[2.4.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0...b36dd92
 [2.3.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.3.0
 [2.3.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/32e8092...5a29820
 [2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...32e8092

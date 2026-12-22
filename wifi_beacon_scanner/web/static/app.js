@@ -1377,12 +1377,32 @@ function renderBeacon() {
     S.ieFor = b.bssid;
     S.ieOpen = new Set(tree.map((ie, i) => (OPEN_IE.includes(ie.id) ? i : -1)).filter((i) => i >= 0));
   }
+  const rows = beaconRows(b);
+  const left = '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v && v.h ? v.h : esc(v)}</dd>`).join('') + '</dl>';
+  const ies = tree.map((ie, i) => {
+    const fields = ie.fields.length
+      ? `<dl class="kv small">${ie.fields.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '';
+    return `<details class="ie" data-ie="${i}"${S.ieOpen.has(i) ? ' open' : ''}>` +
+      `<summary><span class="ieid">${ie.id}</span><b>${esc(ie.name)}</b> <span class="mut">${ie.len} ${T('байт')}${ie.summary ? ':' : ''}</span>` +
+      `${ie.summary ? ' <span>' + esc(ie.summary) + '</span>' : ''}</summary>${fields}<pre class="hex">${esc(ie.hex)}</pre></details>`;
+  }).join('');
+  const bar = `<div class="toolbar"><b>${esc(b.ssid)}</b><span class="mono mut">${esc(b.bssid)}</span><span class="grow"></span>` +
+    `<button type="button" class="small" data-ie-all="1">${T('Раскрыть все')}</button>` +
+    `<button type="button" class="small" data-ie-all="0">${T('Свернуть все')}</button>` +
+    `<button type="button" class="small" data-copy="bssid">${T('Копировать BSSID')}</button>` +
+    `<button type="button" class="small" data-copy="text">${T('Копировать расшифровку')}</button>` +
+    `<button type="button" class="small primary" data-beacon-report>${LANG === 'en' ? 'Beacon report · HTML' : 'Отчёт Beacon · HTML'}</button></div>`;
+  return bar + `<div class="bgrid"><div>${left}</div><div><div class="sub">Information Elements: ${tree.length}</div>` +
+    `${ies || `<p class="mut">${T('IE не найдены')}</p>`}</div></div>`;
+}
+
+function beaconRows(b) {
   const yn = (v) => v ? T('да') : T('нет');
-  const rows = [
+  return [
     ['SSID', b.ssid], ['BSSID', b.bssid + (b.random_mac ? ' ' + T('(локально администрируемый)') : '')],
     [T('Вендор'), b.vendor || '—'],
     [T('Диапазон и канал'), T('{b} ГГц, канал {c}, ширина {w} МГц, центр {x}', {b: b.band, c: b.channel, w: b.width, x: b.center})],
-    [T('Сигнал'), {h: `${sigSpan(b.rssi, ' ' + T('дБм'))}, ${T('качество по драйверу {q}%', {q: b.quality})}`}],
+    [T('Сигнал'), {text: b.rssi + " dBm · " + b.quality + "%", h: `${sigSpan(b.rssi, ' ' + T('дБм'))}, ${T('качество по драйверу {q}%', {q: b.quality})}`}],
     [T('Поколение'), `${b.gen}${b.streams ? ', ' + T('потоков: {n}', {n: b.streams}) : ''}`],
     [T('Макс. MCS'), b.mcs == null ? (b.phy === 'legacy' ? T('legacy (без HT/VHT/HE)') : '—') : `${b.phy} MCS 0–${b.mcs}, ${T('потоков {n}', {n: b.nss})}`],
     [T('Макс. PHY-скорость'), b.rate == null ? '—' : T('{r} Мбит/с на {w} МГц (потолок по beacon, не текущая скорость)', {r: b.rate, w: b.width})],
@@ -1397,21 +1417,20 @@ function renderBeacon() {
     [T('Страна'), b.country || '—'], ['Beacon interval', `${b.beacon} TU`], ['DTIM', b.dtim == null ? '—' : String(b.dtim)],
     ['Capability', b.cap], ['HT protection', String(b.ht_prot)], [T('Размер IE'), b.ie_len + ' ' + T('байт')],
   ];
-  const left = '<dl class="kv">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v && v.h ? v.h : esc(v)}</dd>`).join('') + '</dl>';
-  const ies = tree.map((ie, i) => {
-    const fields = ie.fields.length
-      ? `<dl class="kv small">${ie.fields.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '';
-    return `<details class="ie" data-ie="${i}"${S.ieOpen.has(i) ? ' open' : ''}>` +
-      `<summary><span class="ieid">${ie.id}</span><b>${esc(ie.name)}</b> <span class="mut">${ie.len} ${T('байт')}${ie.summary ? ':' : ''}</span>` +
-      `${ie.summary ? ' <span>' + esc(ie.summary) + '</span>' : ''}</summary>${fields}<pre class="hex">${esc(ie.hex)}</pre></details>`;
-  }).join('');
-  const bar = `<div class="toolbar"><b>${esc(b.ssid)}</b><span class="mono mut">${esc(b.bssid)}</span><span class="grow"></span>` +
-    `<button type="button" class="small" data-ie-all="1">${T('Раскрыть все')}</button>` +
-    `<button type="button" class="small" data-ie-all="0">${T('Свернуть все')}</button>` +
-    `<button type="button" class="small" data-copy="bssid">${T('Копировать BSSID')}</button>` +
-    `<button type="button" class="small" data-copy="text">${T('Копировать расшифровку')}</button></div>`;
-  return bar + `<div class="bgrid"><div>${left}</div><div><div class="sub">Information Elements: ${tree.length}</div>` +
-    `${ies || `<p class="mut">${T('IE не найдены')}</p>`}</div></div>`;
+}
+async function exportBeacon(data, b) {
+  try {
+    const body = {scope:'list', bssids:[b.bssid], revision:data.revision};
+    const r = await api('/api/export/json', body);
+    if (!r.ok) {
+      if (r.status === 409) refresh();
+      throw Error(r.data?.error || 'HTTP ' + r.status);
+    }
+    const report = WbsDoc.beacon(data, b, r.data, beaconRows(b), WbsLab.explain, esc, LANG);
+    WbsDoc.save(report, 'wifi-beacon-' + b.bssid.replace(/[^a-f0-9]/gi,'').slice(0,12));
+  } catch (e) {
+    banner((LANG === 'en' ? 'Beacon report · ' : 'Отчёт Beacon · ') + e.message, true);
+  }
 }
 
 function beaconText(b) {
@@ -1952,6 +1971,7 @@ async function init() {
       S.ieOpen = all.dataset.ieAll === '1' ? new Set((cur.ie_tree || []).map((_, i) => i)) : new Set();
       renderPanel(); return;
     }
+    if (t.closest('[data-beacon-report]') && cur) { exportBeacon(S.data, cur); return; }
     const cp = t.closest('[data-copy]');
     if (cp && cur) { if (cp.dataset.copy === 'bssid') copyText(cur.bssid, 'BSSID'); else copyText(beaconText(cur), T('Текст beacon')); return; }
     const bs = t.closest('[data-base]');

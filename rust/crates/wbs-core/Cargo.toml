@@ -1,6 +1,6 @@
 [package]
 name = "wbs-core"
-version = "2.3.0"
+version = "2.4.0"
 description = "Wi-Fi Beacon Scanner: разбор beacon (IE), правила, состояние программы и её API - без внешних крейтов"
 edition.workspace = true
 license.workspace = true

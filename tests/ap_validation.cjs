@@ -1,5 +1,24 @@
 'use strict';
 const assert = require('node:assert/strict');
+const docs = require('../wifi_beacon_scanner/web/static/doc.js');
+{
+  const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const ie = {id:221,len:1,hex:'af',name:'<tag>',fields:[['payload','<script>']],summary:''};
+  const b = {bssid:'aa',ssid:'<script>',ie_len:9,ie_tree:[ie,ie],rssi:-60};
+  const raw = {bssid:'aa',ssid_hex:'',ie_hex:'dd01afdd01af2d03aa',capability:0,rssi:-60};
+  const data = {bss:[b],taken_at:'t'};
+  const render = (rows,t='t') => docs.beacon(data,b,{taken_at:t,bss:rows},[],x=>x,escape,'en');
+  const report = render([raw]);
+  assert.match(report,/Incomplete IE at 0x0006/);
+  assert.match(report,/DD 01 AF DD 01 AF 2D 03 AA/);
+  assert.equal(report.split('<article ').length,3);
+  assert.doesNotMatch(report,/<script>|<tag>/);
+  assert.throws(()=>render([raw,raw]));
+  assert.throws(()=>render([raw],'other'));
+  assert.throws(()=>render([{...raw,ie_hex:'dd01bedd01af2d03aa'}]));
+  b.ie_tree=[]; b.ie_len=0;
+  assert.match(render([{...raw,ie_hex:''}]),/No complete IEs/);
+}
 const lab = require('../wifi_beacon_scanner/web/static/lab.js');
 const {parse} = require('../wifi_beacon_scanner/web/static/cap.js');
 const measurement = require('../wifi_beacon_scanner/web/static/measurement.js');
