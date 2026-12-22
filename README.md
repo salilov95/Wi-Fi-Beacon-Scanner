@@ -33,7 +33,7 @@
   <img src="docs/images/en/main.png" alt="Main window: network table and 2.4 GHz channel spectrum">
 </p>
 
-**[Version 2.3.0](CHANGELOG.md)** shows the age of the selected BSS and how many cached entries the scanner skipped. Switching adapters starts a separate signal history. Reports from saved snapshots exclude the laptop’s live connection journal.
+**[Version 2.4.0](CHANGELOG.md)** adds an HTML report for the selected BSSID on the Beacon tab. Save decoded elements, HEX with offsets and a reusable JSON snapshot in one file. Open the report in a browser and press Ctrl+P to save a PDF.
 
 [Read scan status](docs/en/diagnostics.md) · [Check roaming](docs/en/connection-journal.md) · [Test access points](docs/en/ap-tests.md)
 
@@ -191,7 +191,7 @@ Download from the [Releases](https://github.com/salilov95/Wi-Fi-Beacon-Scanner/r
 Silent install (SCCM, Intune, GPO, PDQ):
 
 ```
-WiFiBeaconScanner2-Setup-2.3.0.exe /S
+WiFiBeaconScanner2-Setup-2.4.0.exe /S
 ```
 
 Windows 10/11 with WebView2 (built into Windows 11 and current Windows 10). The files are not code-signed, so
