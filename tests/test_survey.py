@@ -59,6 +59,25 @@ class SurveyUnitTests(unittest.TestCase):
         self.assertTrue(s.delete(p1["id"]))
         self.assertFalse(s.delete(999))
 
+    def test_keep_project_measurements_and_labels(self):
+        s = Survey()
+        s.set_plan("image/png", b64(PNG), "План")
+        for t in (1, 2, 3):
+            s.add_point(0.5, 0.6, t=t)
+            if t == 3:
+                s.fail_pending(t, "adapter missing")
+            else:
+                s.fill(t, [], None)
+        s.delete(1)
+        project = json.loads(json.dumps(s.to_project()))
+        project["points"][0]["adapter"] = "USB"
+        s.load_project(project)
+        self.assertEqual([p["id"] for p in s.points], [2, 3])
+        self.assertEqual(s.points[0]["scan_t"], 2)
+        self.assertEqual(s.points[0]["adapter"], "USB")
+        self.assertEqual(s.points[1]["error"], "adapter missing")
+        self.assertEqual(s.add_point(0.1, 0.2)["id"], 4)
+
     def test_project_roundtrip_and_hostile_input(self):
         s = Survey()
         s.set_plan("image/png", b64(PNG), "План")

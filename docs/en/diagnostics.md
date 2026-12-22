@@ -2,6 +2,25 @@
 
 [← README](../../README.md) · [Русский](../ru/diagnostics.md)
 
+## Windows scan freshness in 2.3.0
+
+After [WlanScan](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanscan) the window waits up to four seconds for a notification from the selected adapter. An empty list can trigger up to six additional seconds of retries.
+
+- **Scan confirmed** means Windows reported completion for this adapter. The notification has no request ID. The scanner also checks each [Windows reception timestamp](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_bss_entry).
+- **Selected BSS age** measures time since reception on the host. A missing or invalid timestamp gives an unknown age. These rows appear only after a confirmed scan.
+- **Timeout** or **No Windows notification** limits the new snapshot to rows received between the request and list retrieval.
+- **Showing previous snapshot** indicates a failed scan or insufficient evidence of fresh data. Check the snapshot time before exporting. A survey point waiting for that scan gets an error.
+
+Saved JSON remains compatible with 2.2.0. Reception times and notification status are live only. Physical radio counts remain estimates based on BSSID, band, channel, width and centre frequency.
+
+### Adapters, files and survey points
+
+Starting with 2.3.0 the adapter selection follows the same device until the window closes. After connecting a new adapter, run a scan to refresh the list. Numbers distinguish adapters with identical names. The status bar indicates when the visible data comes from another adapter.
+
+Opening JSON turns off auto-scan. The file stays visible until a scan succeeds. A successful scan after a file import or adapter switch starts a new signal history. Save the original snapshot as a baseline for comparison. If a scan changes the snapshot before export, check the table and repeat the export.
+
+Each survey point uses the adapter selected when clicking the plan. If a scan is already running, the point waits for a separate scan. In view mode, select a point to check scan time, adapter or the reason for a failed measurement. Older projects can lack these fields.
+
 ## What is checked (the Problems tab)
 
 29 checks in total. In the app every problem comes with an explanation and a "what to check" hint.

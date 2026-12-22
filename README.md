@@ -33,7 +33,9 @@
   <img src="docs/images/en/main.png" alt="Main window: network table and 2.4 GHz channel spectrum">
 </p>
 
-**New in 2.2.0** — select a BSSID and open [AP tests](docs/en/ap-tests.md) to compare access points on the same network, inspect roaming and EAP-TLS events, and save a standalone HTML report.
+**[Version 2.3.0](CHANGELOG.md)** shows the age of the selected BSS and how many cached entries the scanner skipped. Switching adapters starts a separate signal history. Reports from saved snapshots exclude the laptop’s live connection journal.
+
+[Read scan status](docs/en/diagnostics.md) · [Check roaming](docs/en/connection-journal.md) · [Test access points](docs/en/ap-tests.md)
 
 ## Features
 
@@ -189,7 +191,7 @@ Download from the [Releases](https://github.com/salilov95/Wi-Fi-Beacon-Scanner/r
 Silent install (SCCM, Intune, GPO, PDQ):
 
 ```
-WiFiBeaconScanner2-Setup-2.2.0.exe /S
+WiFiBeaconScanner2-Setup-2.3.0.exe /S
 ```
 
 Windows 10/11 with WebView2 (built into Windows 11 and current Windows 10). The files are not code-signed, so

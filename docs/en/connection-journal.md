@@ -15,6 +15,14 @@ What is recorded:
 
 Chart window: 1, 5, 15 or 30 minutes. The journal is exported to CSV and included in PDF and Excel reports.
 
+## Checking roaming in 2.3.0
+
+Pause auto-scan during a controlled walk between APs. Scanning can affect client behaviour. The journal tracks the first adapter. Selecting another adapter changes the scan source and excludes the first connection from the second adapter's survey points.
+
+Compare the Connection and Sessions tabs. The former uses periodic polling and the latter uses Windows stages. A short transition may appear in just one view. Reassociation to the original BSSID counts as a connection. A disconnect resets ping-pong tracking. Reversed timestamps produce a blank duration.
+
+In 2.3.0 the journal continues to track the first adapter. AP tests exclude its sessions for imported files and secondary adapters. An intervening connection attempt or recorded disconnect breaks an A → B → A sequence. If a final notification is missing after 120 seconds, the next poll closes the attempt as successful when a connected event exists, or aborted otherwise.
+
 ## How it works and what has not been verified
 
 The main source is polling the current connection once per second (`WlanQueryInterface`): BSSID changes become

@@ -18,6 +18,7 @@ use crate::i18n::{tr, trf, with_lang, Arg, Lang};
 use crate::ie::round1;
 use crate::json::{self, Value};
 use crate::mcs::{capability, rate_to_mcs};
+use crate::measurement::Measurement;
 use crate::model::Snapshot;
 use crate::oui::OuiDb;
 use crate::prefs::{clean_focus, sanitize, THEMES};
@@ -46,6 +47,7 @@ const CAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static
 const EAP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/eap.js");
 const DOC_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/doc.js");
 const LAB_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/lab.js");
+const MEASUREMENT_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/measurement.js");
 const APP_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.js");
 const I18N_JS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/i18n.js");
 const APP_CSS: &[u8] = include_bytes!("../../../../wifi_beacon_scanner/web/static/app.css");
@@ -87,6 +89,14 @@ pub trait Backend: Send + Sync {
     fn name(&self) -> &str;
     fn interfaces(&self) -> Result<Vec<String>, String>;
     fn scan(&self, interface_index: usize, wait_s: f64) -> Result<Snapshot, ScanError>;
+    /// Optional stable adapter slots updated by the most recent enumeration.
+    fn interface_labels(&self) -> Option<Vec<String>> {
+        None
+    }
+    /// Live backends may attach reception times without changing saved snapshots.
+    fn measured_scan(&self, index: usize, wait_s: f64) -> Result<(Snapshot, Option<Measurement>), ScanError> {
+        self.scan(index, wait_s).map(|s| (s, None))
+    }
     /// Фоновый монитор подключения (журнал); `None` - источник его не поддерживает.
     fn start_conn_monitor(
         &self,
@@ -272,6 +282,10 @@ struct Inner {
     scan_times: VecDeque<f64>,
     focus: Vec<String>,
     thresholds: Thresholds,
+    revision: u64,
+    load_generation: u64,
+    measurement: Option<Measurement>,
+    measured_interface: usize,
     scanning: bool,
     error: Option<String>,
     error_kind: &'static str,
@@ -282,8 +296,72 @@ struct Inner {
     interfaces_error: Option<String>,
     baseline: Option<Arc<Snapshot>>,
     scan_args: (usize, f64),
+    queued_point: Option<usize>,
+    loaded_file: bool,
     conn: ConnTracker,
     survey: crate::survey::Survey,
+}
+
+impl Inner {
+    fn reset_history(&mut self) {
+        self.history.clear();
+        self.scan_times.clear();
+        self.scan_count = 0;
+    }
+
+    fn report_note(&self) -> String {
+        let mut notes = Vec::new();
+        if self.loaded_file {
+            notes.push(pick("Снимок из файла", "Snapshot from file"));
+        } else if let Some(info) = &self.measurement {
+            use crate::measurement::Completion;
+            let source = match info.completion {
+                Completion::Notified => pick("Скан подтверждён Windows", "Scan confirmed by Windows"),
+                Completion::TimedOut => pick(
+                    "Тайм-аут, проверено по времени приёма",
+                    "Timeout, checked by reception time",
+                ),
+                Completion::Unavailable(_) => pick(
+                    "Без уведомления, проверено по времени приёма",
+                    "No notification, checked by reception time",
+                ),
+            };
+            notes.push(source);
+            if info.cached > 0 {
+                notes.push(format!(
+                    "{} {}",
+                    pick("Пропущено из кэша", "Cached rows skipped"),
+                    info.cached
+                ));
+            }
+            if info.skipped_unknown > 0 {
+                notes.push(format!(
+                    "{} {}",
+                    pick("Пропущено без времени приёма", "Skipped without timestamps"),
+                    info.skipped_unknown
+                ));
+            }
+            let missing = info.received.iter().filter(|v| v.is_none()).count();
+            if missing > 0 {
+                notes.push(format!(
+                    "{} {}",
+                    pick("Без времени приёма в полном снимке", "Missing timestamps in full scan"),
+                    missing
+                ));
+            }
+        }
+        if self.error.is_some() {
+            notes.push(pick(
+                "Последний скан не удался, показан предыдущий снимок",
+                "Last scan failed, showing previous snapshot",
+            ));
+        }
+        notes.join(" · ")
+    }
+
+    fn secondary(&self) -> bool {
+        !self.loaded_file && self.measured_interface != 0
+    }
 }
 
 pub struct App {
@@ -328,6 +406,10 @@ impl App {
                 scan_times: VecDeque::new(),
                 focus,
                 thresholds: Thresholds::default(),
+                revision: 1,
+                load_generation: 0,
+                measurement: None,
+                measured_interface: 0,
                 scanning: false,
                 error: None,
                 error_kind: "",
@@ -338,6 +420,8 @@ impl App {
                 interfaces_error: None,
                 baseline: None,
                 scan_args: (0, 4.0),
+                queued_point: None,
+                loaded_file: false,
                 // текст «не запущен» - на языке программы при запуске, как в 1.x
                 conn: with_lang(lang, ConnTracker::new),
                 survey: with_lang(lang, crate::survey::Survey::new),
@@ -390,35 +474,76 @@ impl App {
 
     /// Запускает скан в фоне; `false` - скан уже идёт.
     pub fn start_scan(self: &Arc<Self>, idx: usize, wait_s: f64) -> bool {
-        {
-            let mut st = self.lock();
-            st.scan_args = (idx, wait_s);
-            if st.scanning {
-                return false;
-            }
-            st.scanning = true;
+        let mut st = self.lock();
+        if st.scanning {
+            return false;
         }
-        let app = Arc::clone(self);
-        std::thread::spawn(move || {
-            let lang = app.lang();
-            with_lang(lang, || app.scan_worker(idx, wait_s));
-        });
+        self.launch_scan(&mut st, idx, wait_s);
         true
     }
 
-    fn scan_worker(self: &Arc<Self>, idx: usize, wait_s: f64) {
+    // Reserve the worker while holding the same lock that created the pending point.
+    fn launch_scan(self: &Arc<Self>, st: &mut Inner, idx: usize, wait_s: f64) {
+        st.scan_args = (idx, wait_s);
+        st.scanning = true;
+        let generation = st.load_generation;
+        let app = Arc::clone(self);
+        std::thread::spawn(move || {
+            let lang = app.lang();
+            with_lang(lang, || app.scan_worker(idx, wait_s, generation));
+        });
+    }
+
+    fn finish_scan(self: &Arc<Self>, st: &mut Inner) {
+        st.scanning = false;
+        if let Some(idx) = st.queued_point.take().filter(|_| st.survey.has_pending()) {
+            self.launch_scan(st, idx, st.scan_args.1);
+        }
+    }
+
+    fn scan_worker(self: &Arc<Self>, idx: usize, wait_s: f64, generation: u64) {
         let started = now_unix();
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.backend.scan(idx, wait_s)))
+        let timer = std::time::Instant::now();
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.backend.measured_scan(idx, wait_s)))
             .unwrap_or_else(|_| Err(ScanError::new(pick("скан упал (panic)", "scan crashed (panic)"))));
         let mut msgs: Vec<(&str, String)> = vec![];
-        let again;
+        let labels = self.backend.interface_labels();
+        let mut recovered = false;
         {
             let mut st = self.lock();
+            if let Some(labels) = labels {
+                recovered = st.interfaces.is_empty() && !labels.is_empty();
+                st.interfaces = labels;
+                if !st.interfaces.is_empty() {
+                    st.interfaces_error = None;
+                }
+            }
+            if generation != st.load_generation {
+                self.finish_scan(&mut st);
+                return;
+            }
+            // A point placed during this scan owns the NEXT worker, even with
+            // identical timestamps or after changing adapters.
+            let point_time = if st.queued_point.is_none() {
+                st.survey
+                    .points
+                    .iter()
+                    .find(|p| p.status == "pending")
+                    .map(|p| started.max(p.t))
+            } else {
+                None
+            };
             match res {
-                Ok(mut snap) => {
+                Ok((mut snap, measurement)) => {
+                    if st.loaded_file || st.measured_interface != idx {
+                        st.reset_history();
+                    }
+                    st.loaded_file = false;
+                    st.measurement = measurement;
+                    st.measured_interface = idx;
                     st.error = None;
                     st.error_kind = "";
-                    st.last_scan_ms = Some(((now_unix() - started) * 1000.0).max(0.0) as u64);
+                    st.last_scan_ms = Some(timer.elapsed().as_millis() as u64);
                     let n = snap.bss.len();
                     if st.scan_count == 0 {
                         msgs.push((
@@ -460,14 +585,27 @@ impl App {
                             rssi: *r,
                         })
                         .collect();
-                    st.conn.check_scan(now_unix(), &seen);
-                    let point_conn = st.conn.current().filter(|c| c.up()).map(|c| crate::survey::PointConn {
-                        ssid: c.ssid.clone(),
-                        bssid: c.bssid.clone(),
-                        rssi: c.rssi.map(i64::from),
-                    });
-                    if let Some(snap) = st.snapshot.clone() {
-                        st.survey.fill(started, &snap.bss, point_conn);
+                    // The Windows connection journal monitors the first adapter only.
+                    let matches_monitor = idx == 0 || self.backend.name() != "windows";
+                    if matches_monitor {
+                        st.conn.check_scan(now_unix(), &seen);
+                    }
+                    let point_conn =
+                        st.conn
+                            .current()
+                            .filter(|c| matches_monitor && c.up())
+                            .map(|c| crate::survey::PointConn {
+                                ssid: c.ssid.clone(),
+                                bssid: c.bssid.clone(),
+                                rssi: c.rssi.map(i64::from),
+                            });
+                    if let (Some(t), Some(snap)) = (point_time, st.snapshot.clone()) {
+                        if self.backend.name() == "windows" {
+                            if let Some(p) = st.survey.points.iter_mut().find(|p| p.status == "pending") {
+                                p.adapter = Some(snap.interface.clone());
+                            }
+                        }
+                        st.survey.fill(t, &snap.bss, point_conn);
                     }
                 }
                 Err(e) => {
@@ -476,20 +614,20 @@ impl App {
                         msgs.push(("ERROR", format!("скан не удался: {msg}")));
                     }
                     st.last_scan_ok = false;
-                    st.survey.fail_pending(started, &msg);
+                    if let Some(t) = point_time {
+                        st.survey.fail_pending(t, &msg);
+                    }
                     st.error = Some(msg);
                     st.error_kind = e.kind;
                 }
             }
-            st.scanning = false;
-            again = st.survey.pending_after(started);
+            self.finish_scan(&mut st);
         }
         for (lvl, m) in msgs {
             self.log(lvl, &m);
         }
-        // точку поставили во время скана: нужен скан уже из новой позиции
-        if again {
-            self.start_scan(idx, wait_s);
+        if recovered && self.backend.name() == "windows" {
+            self.start_monitors();
         }
     }
 
@@ -518,10 +656,12 @@ impl App {
                 st.history.retain(|_, h| h.back().is_some_and(|p| p.0 >= cutoff));
             }
         }
+        st.revision += 1;
         st.snapshot = Some(Arc::new(snap));
     }
 
     fn reanalyze(st: &mut Inner) {
+        st.revision += 1;
         if let Some(s) = st.snapshot.clone() {
             st.findings = analyze(&s.bss, &st.thresholds, &st.focus);
         }
@@ -529,9 +669,15 @@ impl App {
 
     pub fn load_snapshot(&self, snap: Snapshot) {
         let mut st = self.lock();
-        st.history.clear();
-        st.scan_times.clear();
-        st.scan_count = 0;
+        st.load_generation += 1;
+        st.measurement = None;
+        st.last_scan_ms = None;
+        st.error_kind = "";
+        st.reset_history();
+        st.loaded_file = true;
+        st.queued_point = None;
+        st.survey
+            .fail_pending(f64::INFINITY, &pick("Открыт снапшот", "Snapshot opened"));
         self.apply(&mut st, snap, Some(now_unix()));
         st.error = None;
     }
@@ -598,9 +744,62 @@ impl App {
     // ---- состояние для окна ----
 
     pub fn state(&self) -> Value {
+        self.state_since(None)
+    }
+
+    /// Opt-in polling. The rolling journal and scan errors can change between snapshots.
+    fn state_since(&self, since: Option<u64>) -> Value {
         let st = self.lock();
         let snap = st.snapshot.clone();
         let bss: &[crate::model::Bss] = snap.as_ref().map_or(&[], |s| &s.bss);
+        let mut fields = vec![
+            ("scanning", st.scanning.into()),
+            ("error", st.error.clone().into()),
+            ("error_kind", st.error_kind.into()),
+            ("lang", st.lang.code().into()),
+            ("last_scan_ms", st.last_scan_ms.map(|m| Value::Int(m as i64)).into()),
+            ("scan_count", Value::Int(st.scan_count as i64)),
+            ("backend", self.backend.name().into()),
+            ("interfaces", st.interfaces.clone().into()),
+            ("interfaces_error", st.interfaces_error.clone().into()),
+            ("focus", st.focus.clone().into()),
+            ("weak_rssi", st.thresholds.weak_rssi.into()),
+            ("taken_at", snap.as_ref().map(|s| s.taken_at.clone()).into()),
+            (
+                "adapter",
+                snap.as_ref().map(|s| s.interface.clone()).unwrap_or_default().into(),
+            ),
+            (
+                "conn",
+                self.conn_value(
+                    &st,
+                    if since.is_some() && (st.loaded_file || st.secondary()) {
+                        &[]
+                    } else {
+                        bss
+                    },
+                ),
+            ),
+            ("sessions", st.conn.sessions.to_value(200)),
+            ("survey", st.survey.summary()),
+            ("now", round1(now_unix()).into()),
+        ];
+        if let Some(rev) = since {
+            fields.push(("revision", (st.revision as i64).into()));
+            fields.push(("secondary_adapter", st.secondary().into()));
+            fields.push(("loaded_file", st.loaded_file.into()));
+            fields.push(("measured_interface", st.measured_interface.into()));
+            if rev == st.revision {
+                fields.push(("partial", true.into()));
+                return obj(fields);
+            }
+            fields.push((
+                "measurement",
+                st.measurement.as_ref().map_or(Value::Null, Measurement::to_value),
+            ));
+        } else if let Some(info) = &st.measurement {
+            fields.push(("measurement", info.to_value()));
+        }
         let mut advice = vec![];
         if snap.is_some() {
             for band in ["2.4", "5"] {
@@ -674,23 +873,8 @@ impl App {
                 })
                 .collect(),
         );
-        obj(vec![
-            ("scanning", st.scanning.into()),
-            ("error", st.error.clone().into()),
-            ("error_kind", st.error_kind.into()),
-            ("lang", st.lang.code().into()),
-            ("last_scan_ms", st.last_scan_ms.map(|m| Value::Int(m as i64)).into()),
-            ("scan_count", Value::Int(st.scan_count as i64)),
-            ("backend", self.backend.name().into()),
-            ("interfaces", st.interfaces.clone().into()),
-            ("interfaces_error", st.interfaces_error.clone().into()),
-            ("focus", st.focus.clone().into()),
-            ("weak_rssi", st.thresholds.weak_rssi.into()),
-            ("taken_at", snap.as_ref().map(|s| s.taken_at.clone()).into()),
-            (
-                "adapter",
-                snap.as_ref().map(|s| s.interface.clone()).unwrap_or_default().into(),
-            ),
+        fields.extend([
+            ("history", history),
             ("bss", Value::Arr(rows)),
             ("baseline", baseline),
             ("diff", diff),
@@ -710,12 +894,8 @@ impl App {
                     obj(vec![("channels", Value::Arr(vec![])), ("no_data", Value::Arr(vec![]))])
                 },
             ),
-            ("conn", self.conn_value(&st, bss)),
-            ("sessions", st.conn.sessions.to_value(200)),
-            ("survey", st.survey.summary()),
-            ("history", history),
-            ("now", round1(now_unix()).into()),
-        ])
+        ]);
+        obj(fields)
     }
 
     /// Журнал для окна (`_conn_dict` в 1.x): к текущему подключению - вендор и оценка MCS по скорости.
@@ -758,25 +938,38 @@ impl App {
     }
 
     /// Точка обхода: создаётся «в ожидании», затем скан (`survey_point` в 1.x).
-    fn survey_point(self: &Arc<Self>, x: Option<&Value>, y: Option<&Value>) -> Result<Value, String> {
-        let (p, args) = {
-            let mut st = self.lock();
-            let p = st.survey.add_point(x, y, now_unix())?.clone();
-            (p, st.scan_args)
+    fn survey_point(self: &Arc<Self>, body: &Value) -> Result<Value, String> {
+        let mut st = self.lock();
+        let idx = match body.get("interface") {
+            Some(v) => v
+                .as_i64()
+                .and_then(|i| usize::try_from(i).ok())
+                .ok_or_else(|| pick("Неверный номер адаптера", "Invalid adapter index"))?,
+            None => st.scan_args.0,
         };
-        self.backend.set_position(p.x, p.y); // только демо: сканирует «из этой точки»
-        self.start_scan(args.0, args.1); // если скан уже идёт, после него запустится ещё один
+        let p = st.survey.add_point(body.get("x"), body.get("y"), now_unix())?.clone();
+        self.backend.set_position(p.x, p.y);
+        if st.scanning {
+            st.queued_point = Some(idx);
+        } else {
+            let wait = st.scan_args.1;
+            self.launch_scan(&mut st, idx, wait);
+        }
         Ok(p.to_value())
     }
 
     /// Журнал подключения: запускает монитор источника данных (`start_monitors` в 1.x).
     pub fn start_monitors(self: &Arc<Self>) {
+        let mut monitor = self.monitor.lock().unwrap_or_else(|e| e.into_inner());
+        if monitor.is_some() {
+            return;
+        }
         let sink: Arc<dyn ConnSink> = Arc::clone(self) as Arc<dyn ConnSink>;
         let res = self.backend.start_conn_monitor(sink, 0);
         let lang = self.lang();
         let mut st = self.lock();
         with_lang(lang, || match res {
-            Ok(Some(h)) => *self.monitor.lock().unwrap_or_else(|e| e.into_inner()) = Some(h),
+            Ok(Some(h)) => *monitor = Some(h),
             Ok(None) => st.conn.status = tr("журнал подключения недоступен для этого источника данных"),
             Err(e) => st.conn.status = trf("журнал подключения не запустился: %s", &[Arg::S(e)]),
         });
@@ -822,7 +1015,7 @@ impl App {
 
     // ---- экспорт ----
 
-    fn export(&self, fmt: &str, scope: &str, bssids: Option<&Value>) -> Reply {
+    fn export(&self, fmt: &str, scope: &str, bssids: Option<&Value>, revision: Option<&Value>) -> Reply {
         match fmt {
             "journal" => {
                 let st = self.lock();
@@ -842,19 +1035,50 @@ impl App {
             _ => return Reply::err(404, tr("неизвестный формат")),
         }
         // снимок состояния под замком: дальше отчёт строится без блокировки окна
-        let (snap, findings, focus, history, journal, points) = {
+        let report = matches!(fmt, "html" | "pdf" | "xlsx");
+        let (snap, findings, focus, history, journal, points, source) = {
             let st = self.lock();
-            match &st.snapshot {
-                None => return Reply::err(409, tr("ещё нет данных: сначала выполни скан")),
-                Some(s) => (
-                    (**s).clone(),
-                    st.findings.clone(),
-                    st.focus.clone(),
-                    st.history.clone(),
-                    st.conn.clone(),
-                    st.survey.points.clone(),
-                ),
+            if revision.is_some_and(|v| v.as_i64() != Some(st.revision as i64)) {
+                return Reply::err(
+                    409,
+                    pick(
+                        "Снимок изменился. Проверь таблицу и повтори экспорт.",
+                        "The snapshot changed. Check the table and export again.",
+                    ),
+                );
             }
+            let Some(snap) = &st.snapshot else {
+                return Reply::err(409, tr("ещё нет данных: сначала выполни скан"));
+            };
+            // Versioned window requests carry source context. Keep the legacy report
+            // contract for older clients and the reference comparison suite.
+            let offline = revision.is_some() && st.loaded_file;
+            let journal = (report && !offline && !st.secondary()).then(|| st.conn.clone());
+            let points = if report && !offline {
+                st.survey.points.clone()
+            } else {
+                vec![]
+            };
+            let history = if (report && !offline) || fmt == "history" {
+                st.history.clone()
+            } else {
+                History::new()
+            };
+            let source = if report && revision.is_some() {
+                st.report_note()
+            } else {
+                String::new()
+            };
+            let findings = if report { st.findings.clone() } else { vec![] };
+            (
+                Arc::clone(snap),
+                findings,
+                st.focus.clone(),
+                history,
+                journal,
+                points,
+                source,
+            )
         };
         // какие сети в выгрузку (`export_view` в 1.x)
         let (keep, note): (Vec<crate::model::Bss>, String) = match scope {
@@ -908,12 +1132,17 @@ impl App {
                 .collect();
             (f, format!("{note} ({n} BSS)"))
         };
+        let note = if source.is_empty() {
+            note
+        } else {
+            format!("{note} · {source}")
+        };
         let sub = Snapshot {
             taken_at: snap.taken_at.clone(),
             interface: snap.interface.clone(),
             bss: keep,
         };
-        if matches!(fmt, "html" | "pdf" | "xlsx") {
+        if report {
             // загрузка каналов - по выбранным сетям; журнал - целиком (он про ноутбук)
             let util = channel_utilization(&sub.bss, None);
             let input = crate::report::ReportInput {
@@ -922,7 +1151,7 @@ impl App {
                 focus: &focus,
                 note: &note,
                 util: Some(&util),
-                journal: Some(&journal),
+                journal: journal.as_ref(),
                 history: Some(&hist),
                 survey: &points,
                 offset_min: self.cfg.tz_offset_min,
@@ -989,7 +1218,7 @@ impl App {
             if path == "/api/winlog" {
                 return self.winlog(query);
             }
-            return self.get(path);
+            return self.get(path, query);
         }
         if method != "POST" {
             return Reply::err(405, "method not allowed");
@@ -1044,7 +1273,7 @@ impl App {
         }
     }
 
-    fn get(&self, path: &str) -> Reply {
+    fn get(&self, path: &str, query: &str) -> Reply {
         match path {
             "/" | "/index.html" => {
                 let st = self.lock();
@@ -1070,6 +1299,7 @@ impl App {
             "/eap.js" => Reply::new(200, "text/javascript; charset=utf-8", EAP_JS.to_vec()),
             "/doc.js" => Reply::new(200, "text/javascript; charset=utf-8", DOC_JS.to_vec()),
             "/lab.js" => Reply::new(200, "text/javascript; charset=utf-8", LAB_JS.to_vec()),
+            "/measurement.js" => Reply::new(200, "text/javascript; charset=utf-8", MEASUREMENT_JS.to_vec()),
             "/app.js" => Reply::new(200, "text/javascript; charset=utf-8", APP_JS.to_vec()),
             "/i18n.js" => Reply::new(200, "text/javascript; charset=utf-8", I18N_JS.to_vec()),
             "/app.css" => Reply::new(200, "text/css; charset=utf-8", APP_CSS.to_vec()),
@@ -1077,7 +1307,8 @@ impl App {
                 if !self.connected.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     self.log("INFO", "окно подключилось");
                 }
-                Reply::json(200, &self.state())
+                let since = query.strip_prefix("since=").and_then(|v| v.parse().ok());
+                Reply::json(200, &self.state_since(since))
             }
             "/api/prefs" => {
                 let st = self.lock();
@@ -1118,7 +1349,7 @@ impl App {
                     "wifi-survey.json",
                 )
             }
-            p if p.starts_with("/api/export/") => self.export(&p["/api/export/".len()..], "all", None),
+            p if p.starts_with("/api/export/") => self.export(&p["/api/export/".len()..], "all", None, None),
             _ => Reply::err(404, "not found"),
         }
     }
@@ -1169,6 +1400,7 @@ impl App {
                 &p["/api/export/".len()..],
                 b.get("scope").and_then(Value::as_str).unwrap_or("all"),
                 b.get("bssids"),
+                b.get("revision"),
             ),
             "/api/prefs" => Reply::json(200, &self.set_prefs(b)),
             "/api/survey/plan" => {
@@ -1180,7 +1412,7 @@ impl App {
                     Err(e) => Reply::err(400, e),
                 }
             }
-            "/api/survey/point" => match self.survey_point(b.get("x"), b.get("y")) {
+            "/api/survey/point" => match self.survey_point(b) {
                 Ok(p) => Reply::json(200, &p),
                 Err(e) => Reply::err(400, e),
             },
@@ -1206,6 +1438,7 @@ impl App {
             "/api/baseline" => {
                 let truthy = |k: &str| !matches!(b.get(k), None | Some(Value::Null) | Some(Value::Bool(false)));
                 let mut st = self.lock();
+                st.revision += 1;
                 if truthy("clear") {
                     st.baseline = None;
                 } else if truthy("current") {

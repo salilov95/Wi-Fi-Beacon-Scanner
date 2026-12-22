@@ -2,6 +2,19 @@
 const assert = require('node:assert/strict');
 const lab = require('../wifi_beacon_scanner/web/static/lab.js');
 const {parse} = require('../wifi_beacon_scanner/web/static/cap.js');
+const measurement = require('../wifi_beacon_scanner/web/static/measurement.js');
+const first = {revision:1, bss:[{bssid:'a'}], now:100, backend:'windows', last_scan_ms:500,
+  measurement:{mode:'confirmed', received:[98], cached:1}};
+const next = measurement.merge(first, {revision:1, partial:true, now:110});
+assert.equal(next.bss, first.bss);
+assert.throws(()=>measurement.merge(first, {revision:2, partial:true}));
+assert.equal(measurement.merge(first, {bss:[]}).measurement, undefined);
+const lines = measurement.describe(next, 'a', 'sessions', true, 'en').flat().join(' ');
+assert.match(lines,/12 s/);
+assert.doesNotMatch(measurement.describe({...first, last_scan_ms:null},'a','conn',false,'ru')[0][0],/null/);
+assert.match(lines,/Cached rows skipped/);
+assert.match(lines,/Pause auto-scan/);
+assert.match(measurement.describe({...first, error:'error', taken_at:'x'},'a','conn',false,'ru')[0][0],/предыдущий/);
 const valid = {type:'13',validation:'true',names:'radius.example.org',match:'true',roots:1};
 assert.deepEqual(lab.trustNotes(valid),[]);
 assert.match(lab.trustNotes({...valid,validation:'false'})[0],/отключена/);
@@ -11,6 +24,17 @@ assert.deepEqual(lab.trustNotes({type:'25'}),[]);
 const ie = (id,hex) => ({id,hex,len:hex.split(' ').length,fields:[]});
 const row = {band:'5',channel:161,width:20,akm:['FT-802.1X'],ie_tree:[
   ie(59,'76 00'),ie(54,'34 12 01'),ie(70,'02 00 00 00 00'),ie(127,'00 00 08')]};
+const rsn = flags => ie(48,'01 00 00 0f ac 04 01 00 00 0f ac 04 01 00 00 0f ac 08 '+flags+' 00');
+const audit = (flags,band,akm) => lab.audit({akm,band,ie_tree:[rsn(flags)]});
+assert.deepEqual(audit('80','5',['SAE','PSK']).issues,[]);
+assert.deepEqual(audit('c0','6',['OWE']).issues,[]);
+assert.match(audit('80','6',['OWE']).issues[0],/MFPR/);
+assert.match(audit('40','5',['SAE']).issues[0],/MFPC/);
+assert.match(audit('00','5',['OWE']).issues[0],/MFPC/);
+const missing = lab.audit({band:'6',pmf:'no',ie_tree:[ie(48,'01 00 00')]});
+assert.equal(missing.pmf,null);
+assert.equal(missing.ft,null);
+assert.deepEqual(missing.issues,[]);
 const x = lab.audit(row);
 assert.equal(x.domain,'0x1234');
 assert.ok(x.ft && x.ds && x.nr && x.btm);
@@ -29,6 +53,13 @@ const s = {result:'ok',bssid:'b',bssid_from:'a',t_start:2,total_ms:12};
 assert.deepEqual(lab.metrics([s,{...s,bssid:'a',bssid_from:'b',t_start:5,total_ms:32},
   {...s,result:'fail',total_ms:99}]),{ok:2,returns:1,n:2,p95:32,max:32,mean:22});
 assert.equal(lab.metrics([]).n,0);
+const back = {...s,bssid:'A',bssid_from:'B',t_start:6};
+assert.equal(lab.metrics([s,back]).returns,1);
+assert.equal(lab.metrics([s,back],[s,{kind:'connect'},back]).returns,0);
+assert.equal(lab.metrics([s,back],[s,back],[{t:4,kind:'disconnected'}]).returns,0);
+assert.equal(lab.metrics([s,back],[s,back],[{t:7,kind:'disconnected'}]).returns,1);
+assert.match(measurement.describe({...first,loaded_file:true,measurement:null,adapter:'offline'},'a','lab',false,'en')[0][0],/from file/);
+assert.match(measurement.describe({...first,taken_at:'x',measured_interface:1,adapter:'USB'},'a','lab',false,'ru',0)[0][0],/другого адаптера/);
 
 function pcap(link, packets, big=false) {
   const view = new DataView(new ArrayBuffer(24+packets.reduce((a,b)=>a+16+b.length,0)));

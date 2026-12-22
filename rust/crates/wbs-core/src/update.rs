@@ -54,7 +54,10 @@ pub fn check(current: &str, fetched: Result<String, String>) -> Value {
             }
             published = d.get("published_at").cloned().unwrap_or(Value::Null);
             let (a, b) = (parse_version(current), parse_version(&tag));
-            newer = matches!((a, b), (Some(a), Some(b)) if b > a);
+            // The latest stable release supersedes its own beta, even at the same numeric version.
+            let prerelease = |v: &str| v.split('+').next().is_some_and(|s| s.contains('-'));
+            newer = matches!((a, b), (Some(a), Some(b)) if b > a
+                || (a == b && prerelease(current) && !prerelease(&tag)));
             if b.is_none() {
                 error = tr("GitHub не вернул номер версии");
             }
@@ -91,6 +94,10 @@ mod tests {
         );
         assert_eq!(
             check("1.2.0", Ok(r#"{"tag_name":"v1.10.0"}"#.into())).get("newer"),
+            Some(&Value::Bool(true))
+        );
+        assert_eq!(
+            check("2.3.0-beta.1", Ok(r#"{"tag_name":"v2.3.0"}"#.into())).get("newer"),
             Some(&Value::Bool(true))
         );
         let e = check("1.0.0", Err("timed out".into()));

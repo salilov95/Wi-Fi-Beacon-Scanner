@@ -148,6 +148,7 @@ class Survey:
         pts = d.get("points") or []
         if not isinstance(pts, list) or len(pts) > MAX_POINTS:
             raise ValueError(tr("список точек повреждён"))
+        ids = set()
         for raw in pts:
             if not isinstance(raw, dict):
                 raise ValueError(tr("точка повреждена"))
@@ -160,12 +161,27 @@ class Survey:
                 if (isinstance(k, str) and len(k) <= 32 and isinstance(v, list) and len(v) == 4
                         and isinstance(v[3], (int, float)) and not isinstance(v[3], bool)):
                     clean[k] = [str(v[0])[:64], str(v[1])[:4], int(v[2]) if isinstance(v[2], (int, float)) else 0, int(v[3])]
+            pid = raw.get("id")
+            if isinstance(pid, int) and not isinstance(pid, bool) and 1 <= pid <= 2_147_483_647 and pid not in ids:
+                p["id"] = pid
+            ids.add(p["id"])
+            new._next_id = max(new._next_id, p["id"] + 1)
+            scan_t = raw.get("scan_t")
+            if isinstance(scan_t, (float, int)) and not isinstance(scan_t, bool) and 0 <= scan_t < 1e15:
+                p["scan_t"] = float(scan_t)
+            for key, limit in (("adapter", 256), ("error", 200)):
+                if isinstance(raw.get(key), str):
+                    p[key] = raw[key][:limit]
             p["results"] = clean
             c = raw.get("conn")
             p["conn"] = ({"ssid": str(c.get("ssid", ""))[:64], "bssid": str(c.get("bssid", ""))[:32],
                           "rssi": int(c["rssi"]) if isinstance(c.get("rssi"), (int, float)) else None}
                          if isinstance(c, dict) else None)
             p["status"] = "done" if raw.get("status") == "done" else "failed"
+            if p["status"] != "done":
+                p["results"] = {}
+                p["conn"] = None
+                p.pop("scan_t", None)
         rev, plan_rev = self.rev, self.plan_rev
         self.__dict__.update(new.__dict__)
         self.rev, self.plan_rev = rev + 1, plan_rev + 1     # счётчики только растут: клиент сравнивает их с прошлыми

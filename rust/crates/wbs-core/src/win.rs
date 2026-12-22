@@ -4,7 +4,7 @@
 //!  1. `WlanOpenHandle` - открыть сессию с WLAN-службой.
 //!  2. `WlanEnumInterfaces` - список Wi-Fi адаптеров (у каждого свой GUID).
 //!  3. `WlanScan` - попросить драйвер просканировать эфир. Вызов асинхронный: результаты появятся
-//!     через несколько секунд.
+//!     после уведомления ACM для выбранного адаптера либо по тайм-ауту.
 //!  4. `WlanGetNetworkBssList` - забрать список BSS: на каждый BSS структура `WLAN_BSS_ENTRY`,
 //!     сырые байты IE лежат по смещению `ulIeOffset` от начала этой структуры.
 //!  5. `WlanFreeMemory` / `WlanCloseHandle`.
@@ -16,13 +16,14 @@
 
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::app::{log_line, Backend, ConnSink, MonitorHandle, ScanError};
+use crate::app::{log_line, pick, Backend, ConnSink, MonitorHandle, ScanError};
 use crate::clock::{iso_with_offset, now_unix};
 use crate::i18n::{tr, trf, Arg, Lang};
+use crate::measurement::{select_rows, Completion, Measurement};
 use crate::model::{Bss, Snapshot};
+use crate::win_conn::ScanListener;
 
 pub(crate) type HANDLE = *mut c_void;
 
@@ -34,7 +35,7 @@ const EMPTY_EXTRA_WAIT: Duration = Duration::from_secs(6);
 
 #[allow(dead_code)]
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct GUID {
     pub(crate) data1: u32,
     pub(crate) data2: u16,
@@ -235,41 +236,150 @@ pub(crate) fn mac(b: &[u8; 6]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(":")
 }
 
-/// Разбирает WLAN_BSS_LIST и освобождает его.
-unsafe fn read_bss_list(p: *mut c_void) -> Vec<Bss> {
-    let n = *((p as *const u8).add(4) as *const u32); // после dwTotalSize
-    let first = (p as *const u8).add(8);
-    let mut out = Vec::with_capacity(n as usize);
-    for i in 0..n as usize {
-        let addr = first.add(i * std::mem::size_of::<WlanBssEntry>());
-        let e = &*(addr as *const WlanBssEntry);
+/// WlanGetNetworkBssList transfers ownership of its buffer to the caller.
+struct BssList(*mut c_void);
+impl Drop for BssList {
+    fn drop(&mut self) {
+        unsafe { WlanFreeMemory(self.0) };
+    }
+}
+
+fn invalid_list() -> ScanError {
+    ScanError::new(pick(
+        "Некорректный список BSS от Windows",
+        "Invalid BSS list from Windows",
+    ))
+}
+
+/// The allocation has a dwTotalSize header. Validate the entire entry table and
+/// each relative IE range before using it. Never read a partial IE as security data.
+fn parse_bss_list(bytes: &[u8]) -> Result<Vec<(Bss, u64)>, ScanError> {
+    let n = u32::from_ne_bytes(bytes.get(4..8).ok_or_else(invalid_list)?.try_into().unwrap()) as usize;
+    let size = std::mem::size_of::<WlanBssEntry>();
+    if n > (bytes.len() - 8) / size {
+        return Err(invalid_list());
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let start = 8 + i * size;
+        // The size check above covers every entry. The C struct has integer fields only.
+        let e = unsafe { bytes.as_ptr().add(start).cast::<WlanBssEntry>().read_unaligned() };
         let ie = if e.ie_size > 0 {
-            std::slice::from_raw_parts(addr.add(e.ie_offset as usize), e.ie_size as usize).to_vec()
+            let at = start.checked_add(e.ie_offset as usize).ok_or_else(invalid_list)?;
+            if at < 8 + n * size {
+                return Err(invalid_list());
+            }
+            bytes
+                .get(at..)
+                .and_then(|b| b.get(..e.ie_size as usize))
+                .ok_or_else(invalid_list)?
+                .to_vec()
         } else {
             vec![]
         };
         let len = (e.ssid.len as usize).min(32);
-        out.push(Bss::new(
-            &mac(&e.bssid),
-            e.ssid.ssid[..len].to_vec(),
-            e.rssi,
-            e.link_quality,
-            e.center_freq_khz,
-            e.beacon_period as u32,
-            e.capability,
-            e.phy_type,
-            ie,
+        out.push((
+            Bss::new(
+                &mac(&e.bssid),
+                e.ssid.ssid[..len].to_vec(),
+                e.rssi,
+                e.link_quality,
+                e.center_freq_khz,
+                e.beacon_period as u32,
+                e.capability,
+                e.phy_type,
+                ie,
+            ),
+            e.host_timestamp,
         ));
     }
-    WlanFreeMemory(p);
-    out
+    Ok(out)
+}
+
+unsafe fn read_bss_list(p: *mut c_void) -> Result<Vec<(Bss, u64)>, ScanError> {
+    if p.is_null() {
+        return Err(invalid_list());
+    }
+    let buf = BssList(p);
+    let len = buf.0.cast::<u32>().read_unaligned() as usize;
+    if !(8..=isize::MAX as usize).contains(&len) {
+        return Err(invalid_list());
+    }
+    parse_bss_list(std::slice::from_raw_parts(buf.0.cast::<u8>(), len))
+}
+
+// WlanEnumInterfaces can reorder identical adapters after a reconnect. Never
+// recycle a UI slot for a different GUID during the lifetime of this window.
+struct Adapter {
+    name: String,
+    guid: GUID,
+    present: bool,
+}
+
+#[derive(Default)]
+struct Adapters(Vec<Adapter>);
+
+impl Adapters {
+    fn update(&mut self, current: Vec<(String, GUID)>) {
+        for slot in &mut self.0 {
+            slot.present = false;
+        }
+        for (name, guid) in current {
+            if let Some(slot) = self.0.iter_mut().find(|a| a.guid == guid) {
+                slot.name = name;
+                slot.present = true;
+            } else {
+                self.0.push(Adapter {
+                    name,
+                    guid,
+                    present: true,
+                });
+            }
+        }
+    }
+
+    fn labels(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let mut label = a.name.clone();
+                if self.0.iter().any(|b| b.name == a.name && b.guid != a.guid) {
+                    label.push_str(&format!(" #{}", i + 1));
+                }
+                if !a.present {
+                    label.push_str(&pick(" (отключён)", " (unplugged)"));
+                }
+                label
+            })
+            .collect()
+    }
+
+    fn resolve(&self, index: usize) -> Result<(String, GUID), String> {
+        if self.0.is_empty() {
+            return Err(tr("Wi-Fi адаптеры не найдены"));
+        }
+        let Some(slot) = self.0.get(index) else {
+            return Err(trf(
+                "Нет адаптера с индексом %d (всего %d)",
+                &[Arg::I(index as i64), Arg::I(self.0.len() as i64)],
+            ));
+        };
+        if !slot.present {
+            return Err(pick(
+                "Адаптер отключён. Подключи его или выбери другой.",
+                "Adapter unavailable. Reconnect it or select another adapter.",
+            ));
+        }
+        Ok((self.labels()[index].clone(), slot.guid))
+    }
 }
 
 /// Источник данных 1.x `WindowsBackend`: скан через wlanapi.
 pub struct WindowsBackend {
     pub log_path: Option<PathBuf>,
     pub tz_offset_min: i32,
-    last_scan_rc: AtomicU32,
+    adapters: std::sync::Mutex<Adapters>,
 }
 
 impl WindowsBackend {
@@ -277,8 +387,11 @@ impl WindowsBackend {
         WindowsBackend {
             log_path,
             tz_offset_min,
-            last_scan_rc: AtomicU32::new(ERROR_SUCCESS),
+            adapters: std::sync::Mutex::default(),
         }
+    }
+    fn adapters(&self) -> std::sync::MutexGuard<'_, Adapters> {
+        self.adapters.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn log(&self, level: &str, msg: &str) {
         log_line(self.log_path.as_deref(), self.tz_offset_min, level, msg);
@@ -295,7 +408,8 @@ impl Backend for WindowsBackend {
         sink: std::sync::Arc<dyn ConnSink>,
         interface_index: usize,
     ) -> Result<Option<Box<dyn MonitorHandle>>, String> {
-        crate::win_conn::start(sink, interface_index).map(Some)
+        let adapter = self.adapters().resolve(interface_index)?;
+        crate::win_conn::start(sink, adapter).map(Some)
     }
 
     fn tls_times(&self, hours: f64) -> Option<Vec<f64>> {
@@ -307,35 +421,49 @@ impl Backend for WindowsBackend {
     }
 
     fn interfaces(&self) -> Result<Vec<String>, String> {
-        Ok(Session::open()?.interfaces()?.into_iter().map(|(d, _)| d).collect())
+        let current = Session::open()?.interfaces()?;
+        let mut slots = self.adapters();
+        slots.update(current);
+        Ok(slots.labels())
+    }
+
+    fn interface_labels(&self) -> Option<Vec<String>> {
+        Some(self.adapters().labels())
     }
 
     fn scan(&self, interface_index: usize, wait_s: f64) -> Result<Snapshot, ScanError> {
+        self.measured_scan(interface_index, wait_s).map(|(snap, _)| snap)
+    }
+
+    fn measured_scan(&self, interface_index: usize, wait_s: f64) -> Result<(Snapshot, Option<Measurement>), ScanError> {
         let s = Session::open().map_err(ScanError::new)?;
-        let ifaces = s.interfaces().map_err(ScanError::new)?;
-        if ifaces.is_empty() {
-            return Err(ScanError::new(tr("Wi-Fi адаптеры не найдены")));
-        }
-        let Some((desc, guid)) = ifaces.get(interface_index) else {
-            return Err(ScanError::new(trf(
-                "Нет адаптера с индексом %d (всего %d)",
-                &[Arg::I(interface_index as i64), Arg::I(ifaces.len() as i64)],
-            )));
+        let current = s.interfaces().map_err(ScanError::new)?;
+        let (desc, selected) = {
+            let mut slots = self.adapters();
+            slots.update(current);
+            slots.resolve(interface_index).map_err(ScanError::new)?
         };
-        // Код != 0 не фатален (служба может отклонить слишком частый запрос - тогда читаем кэш).
-        // Код 5 - Windows 11 24H2+ не дала доступ к расположению: при первом вызове она сама спрашивает.
+        let guid = &selected;
+        let listener = ScanListener::register(&s, *guid);
+        let started = now_unix();
         let rc = unsafe { WlanScan(s.0, guid, std::ptr::null(), std::ptr::null(), std::ptr::null_mut()) };
-        if self.last_scan_rc.swap(rc, Ordering::Relaxed) != rc {
-            if rc != ERROR_SUCCESS {
-                self.log(
-                    "WARNING",
-                    &format!("WlanScan вернул {rc} ({}), читаю кэш", format_error(rc)),
-                );
-            } else {
-                self.log("INFO", "WlanScan снова работает");
-            }
+        if rc == ERROR_ACCESS_DENIED {
+            return Err(ScanError::location());
         }
-        std::thread::sleep(Duration::from_secs_f64(wait_s));
+        check(rc, "WlanScan").map_err(ScanError::new)?;
+        let wait = Duration::from_secs_f64(wait_s.clamp(1.0, 30.0));
+        let completion = match listener {
+            Ok(l) => l.wait(wait.max(Duration::from_secs(4))).map_err(|code| {
+                ScanError::new(format!(
+                    "{} (WLAN 0x{code:08X})",
+                    pick("Windows сообщила об ошибке скана", "Windows reported a failed scan")
+                ))
+            })?,
+            Err(code) => {
+                std::thread::sleep(wait);
+                Completion::Unavailable(code)
+            }
+        };
         let deadline = Instant::now() + EMPTY_EXTRA_WAIT;
         loop {
             let mut p: *mut c_void = std::ptr::null_mut();
@@ -358,13 +486,17 @@ impl Backend for WindowsBackend {
                 return Err(ScanError::location());
             }
             check(rc, "WlanGetNetworkBssList").map_err(ScanError::new)?;
-            let bss = unsafe { read_bss_list(p) };
+            let bss = unsafe { read_bss_list(p) }?;
             if !bss.is_empty() || Instant::now() >= deadline {
-                return Ok(Snapshot {
-                    taken_at: iso_with_offset(now_unix(), self.tz_offset_min),
-                    interface: desc.clone(),
-                    bss,
-                });
+                let (bss, info) = select_rows(bss, started, now_unix(), completion)?;
+                return Ok((
+                    Snapshot {
+                        taken_at: iso_with_offset(now_unix(), self.tz_offset_min),
+                        interface: desc.clone(),
+                        bss,
+                    },
+                    Some(info),
+                ));
             }
             std::thread::sleep(Duration::from_secs(1));
         }
@@ -612,4 +744,52 @@ pub fn app_path(exe: &str) -> Option<std::path::PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+    #[test]
+    fn stable_slots_survive_reordering_removal_and_reinsertion() {
+        let id = |n| GUID {
+            data1: n,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        };
+        let adapter = |n| ("USB".to_string(), id(n));
+        let mut slots = Adapters::default();
+        slots.update(vec![adapter(1), adapter(2)]);
+        assert_ne!(slots.labels()[0], slots.labels()[1]);
+        slots.update(vec![adapter(2), adapter(1)]);
+        assert_eq!(slots.resolve(0).unwrap().1.data1, 1);
+        slots.update(vec![adapter(2), adapter(3)]);
+        assert!(slots.resolve(0).is_err());
+        assert_eq!(slots.resolve(1).unwrap().1.data1, 2);
+        slots.update(vec![adapter(1)]);
+        assert_eq!(slots.resolve(0).unwrap().1.data1, 1);
+        assert!(slots.resolve(1).is_err());
+        assert_eq!(slots.labels().len(), 3);
+    }
+
+    #[test]
+    fn validates_bss_entry_table_and_relative_ie_bounds() {
+        use std::mem::{offset_of, size_of};
+        let size = size_of::<WlanBssEntry>();
+        let mut buf = vec![0u8; 8 + size + 2];
+        assert!(parse_bss_list(&buf[..7]).is_err());
+        buf[4] = 2;
+        assert!(parse_bss_list(&buf).is_err());
+        buf[4] = 1;
+        let offset = 8 + offset_of!(WlanBssEntry, ie_offset);
+        let len = 8 + offset_of!(WlanBssEntry, ie_size);
+        buf[len] = 2;
+        assert!(parse_bss_list(&buf).is_err());
+        buf[offset..offset + 4].copy_from_slice(&(size as u32).to_ne_bytes());
+        assert_eq!(parse_bss_list(&buf).unwrap()[0].0.ie_raw.len(), 2);
+        buf[len] = 3;
+        assert!(parse_bss_list(&buf).is_err());
+        buf[offset..offset + 4].fill(255);
+        assert!(parse_bss_list(&buf).is_err());
+    }
 }

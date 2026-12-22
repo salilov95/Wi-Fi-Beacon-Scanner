@@ -45,6 +45,7 @@ pub mod i18n;
 pub mod ie;
 pub mod json;
 pub mod mcs;
+pub mod measurement;
 pub mod model;
 pub mod onex;
 pub mod oui;

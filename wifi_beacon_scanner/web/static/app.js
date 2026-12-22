@@ -114,7 +114,7 @@ const S = {
   data: null, sort: {k: 'rssi', dir: -1}, q: '', onlyFocus: false, minRssi: -200, sec: '', std: [], stdMode: 'all',
   bands: {'2.4': true, '5': true, '6': true}, collapsed: new Set(),
   sel: null, hl: new Set(), hlIdx: -1, tab: TABS.includes(P.tab) ? P.tab : 'channels', cb: '2.4',
-  sig: '', lastScan: 0, ieOpen: null, ieFor: null,
+  sig: '', lastScan: Date.now(), ieOpen: null, ieFor: null,
 };
 
 // Дополнения 802.11 из beacon (amend.py): код, подпись, полное название. Первые девять - буквы стандарта.
@@ -213,7 +213,7 @@ function visibleBss() {
 function cell(b, k) {
   switch (k) {
     case 'ssid': {
-      const cur = S.data.conn && S.data.conn.current;
+      const cur = !S.data.loaded_file && !S.data.secondary_adapter && S.data.conn?.current;
       const me = cur && cur.state === 'connected' && cur.bssid === b.bssid ? `<span class="tag me" title="${T('К этой BSS сейчас подключён ноутбук')}">${T('подключён')}</span>` : '';
       return `<td title="${esc(b.ssid)}"><span class="dot" style="background:${ssidColor(b.ssid)}"></span>${esc(b.ssid)}${b.hidden ? `<span class="tag">${T('скрыт')}</span>` : ''}${me}</td>`;
     }
@@ -943,10 +943,12 @@ function renderSessions() {
   if (f === 'bad') list = list.filter((s) => s.result === 'fail' || s.result === 'aborted');
   const rows = list.slice(0, 300).map((s) => {
     const lim = SES_LIMITS[s.kind] || SES_LIMITS.connect;
+    const reconnect = s.kind === 'connect' && s.bssid_from && s.bssid_from.toLowerCase() === s.bssid.toLowerCase();
+    const label = reconnect ? (LANG === 'en' ? 'reconnection' : 'переподключение') : SES_KIND[s.kind] || s.kind;
     const from = s.kind === 'roam' && s.bssid_from ? `<span class="mono">${esc(s.bssid_from.slice(-8))}</span> → ` : '';
     const onex = s.onex_status_ru ? `<span class="${s.onex_status === 3 ? 'good' : s.onex_status === 4 || s.onex_status === 2 ? 'bad' : ''}">${esc(s.onex_status_ru.split(' (')[0])}</span>${s.eap_name ? ' <span class="mut">' + esc(s.eap_name) + '</span>' : ''}` : '<span class="mut">—</span>';
     const res = `<span class="evk ${s.result === 'ok' ? '' : s.result === 'in_progress' ? 'warning' : 'critical'}">${esc(SES_RES[s.result] || s.result)}</span>`;
-    return `<tr class="sesr${S.sesSel === s.id ? ' sel' : ''}" data-ses="${s.id}" tabindex="0"><td class="num">${fmtClock(s.t_start)}</td><td>${esc(SES_KIND[s.kind] || s.kind)}</td><td>${res}</td>` +
+    return `<tr class="sesr${S.sesSel === s.id ? ' sel' : ''}" data-ses="${s.id}" tabindex="0"><td class="num">${fmtClock(s.t_start)}</td><td>${esc(label)}</td><td>${res}</td>` +
       `<td>${from}<span class="mono">${esc((s.bssid || '').slice(-8))}</span> <span class="mut">${esc(bssLabel(s.bssid))}</span></td>` +
       msCell(s.assoc_ms, SES_LIMITS.assoc) + msCell(s.auth_ms, s.kind === 'roam' ? SES_LIMITS.auth_roam : SES_LIMITS.auth_connect) +
       msCell(s.total_ms, lim) + msCell(s.ip_ms, SES_LIMITS.ip) + `<td>${onex}</td><td class="wrapcell">${esc(s.reason || s.ip_note || '')}</td></tr>`;
@@ -1149,8 +1151,11 @@ function svPlanUrl() {
   if (S.svPlanRev === sv.plan_rev && S.svPlanUrl) return Promise.resolve(S.svPlanUrl);
   return api('/api/survey/plan', undefined, true).then(async (r) => {
     if (!r.ok) throw new Error(T('план не загрузился'));
+    const image = await r.blob();
+    if (sv.plan_rev !== S.data.survey?.plan_rev) return null;
+    if (S.svPlanRev === sv.plan_rev && S.svPlanUrl) return S.svPlanUrl;
     if (S.svPlanUrl) URL.revokeObjectURL(S.svPlanUrl);
-    S.svPlanUrl = URL.createObjectURL(await r.blob());
+    S.svPlanUrl = URL.createObjectURL(image);
     S.svPlanRev = sv.plan_rev;
     return S.svPlanUrl;
   });
@@ -1160,7 +1165,7 @@ async function svFetchPoints() {
   const sv = S.data.survey || {};
   if (S.survey && S.survey.rev === sv.rev) return false;
   const r = await api('/api/survey/points');
-  if (r.ok) { S.survey = r.data; return true; }
+  if (r.ok && r.data.rev === S.data.survey?.rev) { S.survey = r.data; return true; }
   return false;
 }
 
@@ -1254,7 +1259,12 @@ function svSide() {
     return;
   }
   const res = Object.entries(p.results || {}).sort((a, b) => b[1][3] - a[1][3]).slice(0, 12);
-  side.innerHTML = `<div class="sub">${T('Точка {n}', {n: p.id})}</div><dl class="kv small"><dt>${T('Время')}</dt><dd>${fmtClock(p.t)}</dd>` +
+  const error = p.status === 'failed' && (p.error || (LANG === 'en' ? 'Measurement incomplete' : 'Замер не завершён'));
+  side.innerHTML = '<div class="sub">' + T('Точка {n}', {n: p.id}) + '</div>' +
+    (error ? '<p class="bad">' + esc(error) + '</p>' : '') +
+    '<dl class="kv small"><dt>' + T('Время') + '</dt><dd>' + fmtClock(p.t) + '</dd>' +
+    (p.adapter ? '<dt>' + (LANG === 'en' ? 'Adapter' : 'Адаптер') + '</dt><dd>' + esc(p.adapter) + '</dd>' : '') +
+    (Number.isFinite(p.scan_t) ? '<dt>' + (LANG === 'en' ? 'Scan started' : 'Начало скана') + '</dt><dd>' + fmtClock(p.scan_t) + '</dd>' : '') +
     `<dt>${T('Подключение')}</dt><dd>${p.conn ? esc(p.conn.ssid) + ', ' + sigSpan(p.conn.rssi, ' ' + T('дБм')) : T('нет')}</dd>` +
     `<dt>${T('Слышно BSS')}</dt><dd>${Object.keys(p.results || {}).length}</dd></dl>` +
     `<table class="mini"><tbody>${res.map(([b, v]) => `<tr><td>${esc(v[0])}</td><td class="mono">${esc(b.slice(-8))}</td><td>${esc(v[1])}/${v[2]}</td><td class="num">${sigSpan(v[3])}</td></tr>`).join('')}</tbody></table>` +
@@ -1273,7 +1283,7 @@ function renderSurveyPanel(body) {
   if (!sv.has_plan) return;
   Promise.all([svPlanUrl(), svFetchPoints()]).then(([url, changed]) => {
     const img = $('svImg');
-    if (!img) return;
+    if (!img || !url || sv.plan_rev !== S.data.survey?.plan_rev) return;
     if (changed && layersKey() !== body.dataset.svKey.split('|').pop()) { body.dataset.svKey = ''; renderPanel(); return; }
     img.onload = svDraw;
     if (img.src !== url) img.src = url; else svDraw();
@@ -1309,7 +1319,7 @@ async function svClick(ev) {
     svDraw();
     return;
   }
-  const r = await api('/api/survey/point', {x, y});
+  const r = await api('/api/survey/point', {x, y, interface: selectedAdapter()});
   if (!r.ok) { banner(T('Точка не добавлена:') + ' ' + ((r.data && r.data.error) || r.status), true); return; }
   await refresh();
   renderPanel();
@@ -1450,6 +1460,7 @@ function diffCount() {
 }
 
 function renderPanel() {
+  if (S.data) Measurement.render(S.data, S.sel, S.tab);
   const body = $('panelBody');
   for (const t of document.querySelectorAll('#tabs [role=tab]')) {
     const on = t.dataset.tab === S.tab;
@@ -1580,8 +1591,11 @@ function handleState(d) {
     S.sel = first ? first.bssid : null;
   }
   if (prevIfaces !== JSON.stringify(d.interfaces)) {
+    const selected = selectedAdapter();
     $('iface').innerHTML = d.interfaces.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join('');
+    if (selected < d.interfaces.length) $('iface').value = String(selected);
   }
+  Measurement.render(d, S.sel, S.tab);
   $('scan').disabled = d.scanning;
   $('scan').textContent = d.scanning ? T('Сканирую…') : T('Сканировать');
   $('status').textContent = d.taken_at ? T('обновлено {t}', {t: fmtTime(d.taken_at)}) : '';
@@ -1591,22 +1605,34 @@ function handleState(d) {
   else if (['scan', 'link'].includes($('banner').dataset.src)) banner('');
   if (document.activeElement !== $('focus')) $('focus').value = d.focus.join(', ');
   const cs = d.conn && d.conn.samples, sv = d.survey || {};
-  const sig = JSON.stringify([d.scan_count, d.scanning, d.error, d.taken_at, d.focus, d.weak_rssi, S.sel, d.baseline,
+  const sig = JSON.stringify([d.revision, d.scan_count, !d.taken_at && d.scanning, d.error, d.taken_at, d.focus, d.weak_rssi, S.sel, d.baseline,
     d.conn && d.conn.current && d.conn.current.bssid, sv.rev]);
   if (sig !== S.sig) { S.sig = sig; renderAll(); }
   else if (S.tab === 'conn' && cs && cs.length && cs[cs.length - 1][0] !== S.connT) renderPanel();   // журнал живёт раз в секунду
   else if (S.tab === 'sessions' || S.tab === 'lab') {
-    const ss = d.sessions && d.sessions.sessions, k = ss && ss.length ? ss.length + ':' + JSON.stringify(ss[ss.length - 1]).length : '0';
+    const ss = d.sessions && d.sessions.sessions, k = ss && ss.length ? ss.length + ':' + JSON.stringify(ss.slice(-2)) : '0';
     if (k !== S.sesKey) { S.sesKey = k; renderPanel(); }
   }
   if (cs && cs.length) S.connT = cs[cs.length - 1][0];
 }
 
-async function refresh() {
+let polling = null, queued = null;
+function refresh() {
+  // Coalesce overlapping requests. A caller awaiting a mutation must also wait
+  // for the follow-up read, even when the previous poll is still in flight.
+  if (!polling) {
+    polling = pollState().finally(() => { polling = null; });
+    return polling;
+  }
+  if (!queued) queued = polling.then(() => { queued = null; return refresh(); });
+  return queued;
+}
+
+async function pollState() {
   try {
-    const r = await api('/api/state');
+    const r = await api('/api/state?since=' + (S.data?.revision || 0));
     if (!r.ok) throw new Error((r.data && r.data.error) || 'HTTP ' + r.status);
-    handleState(r.data);
+    handleState(Measurement.merge(S.data, r.data));
     return true;
   } catch (e) {
     banner(T('Нет связи с программой ({e}). Если окно долго было свёрнуто, подожди пару секунд; если сообщение не уходит - программа закрыта, запусти её снова.', {e: e.message}), true, null, 'link');
@@ -1614,12 +1640,20 @@ async function refresh() {
   }
 }
 
+function selectedAdapter() { return Number($('iface').value || 0); }
+
+let scanSending = false, openingFile = false;
 async function startScan() {
-  if (S.data && S.data.scanning) return;
+  if (S.data?.scanning || scanSending || openingFile) return;
+  scanSending = true;
   S.lastScan = Date.now();
-  const r = await api('/api/scan', {interface: parseInt($('iface').value || '0', 10), wait: 4});
-  if (r.status !== 202 && r.status !== 409) banner(T('Не удалось запустить скан:') + ' ' + ((r.data && r.data.error) || r.status), true);
-  refresh();
+  try {
+    const r = await api('/api/scan', {interface: selectedAdapter(), wait: 4});
+    if (r.status !== 202 && r.status !== 409) throw Error(r.data?.error || r.status);
+    await refresh();
+  } catch (e) {
+    banner(T('Не удалось запустить скан:') + ' ' + e.message, true);
+  } finally { scanSending = false; }
 }
 
 async function saveFocus() {
@@ -1664,6 +1698,7 @@ async function doExport(fmt) {
   // «Как в таблице» передаёт ровно те строки, что видны сейчас: с фильтрами, поиском и «Только мои»
   const sc = P.expScope || 'table';
   const body = sc === 'table' ? {scope: 'list', bssids: visibleBss().map((b) => b.bssid)} : {scope: sc};
+  if (S.data?.revision) body.revision = S.data.revision;
   let r;
   try {
     r = await api('/api/export/' + fmt, body, true);
@@ -1674,6 +1709,7 @@ async function doExport(fmt) {
   if (!r.ok) {
     let msg = 'HTTP ' + r.status, fallback = '';
     try { const j = await r.json(); msg = j.error || msg; fallback = j.fallback || ''; } catch (e) { /* не JSON */ }
+    if (r.status === 409) refresh();
     banner(T('Экспорт не удался:') + ' ' + msg, true, fallback === 'html' && fmt === 'pdf'
       ? {label: T('Открыть отчёт для печати (Ctrl+P → «Сохранить как PDF»)'), run: () => openPrintable(body)} : null);
     return;
@@ -1743,6 +1779,9 @@ async function init() {
   $('checkUpd').addEventListener('click', checkUpdate);
 
   $('scan').addEventListener('click', startScan);
+  $('iface').addEventListener('change', () => {
+    if (S.data) Measurement.render(S.data, S.sel, S.tab);
+  });
   $('focus').addEventListener('change', saveFocus);
   $('focus').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFocus(); });
   $('q').addEventListener('input', (e) => { S.q = e.target.value; renderTable(); });
@@ -1976,12 +2015,14 @@ async function init() {
     try {
       const body2 = await readJsonFile(e.target);
       if (!body2) return;
+      openingFile = true;
       const r = await api('/api/load', body2);
       if (!r.ok) throw new Error((r.data && r.data.error) || 'HTTP ' + r.status);
       $('auto').checked = false;
       S.sel = null; S.hl.clear(); S.hlIdx = -1;
-      refresh();
+      await refresh();
     } catch (err) { banner(T('Не удалось открыть снапшот:') + ' ' + err.message, true); }
+    finally { openingFile = false; }
   });
   $('baseFile').addEventListener('change', async (e) => {
     try { const b = await readJsonFile(e.target); if (b) setBaseline(b); }

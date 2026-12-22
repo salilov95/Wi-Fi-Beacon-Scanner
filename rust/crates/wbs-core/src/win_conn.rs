@@ -10,9 +10,11 @@
 //! Callback уведомлений вызывает служба WLAN в своём потоке: в нём только копирование в очередь,
 //! вся обработка - в потоке монитора под замком состояния программы (`ConnSink`).
 
+use crate::measurement::Completion;
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -365,7 +367,101 @@ fn adapter_ip(guid: &str) -> Option<(String, bool, String, Option<f64>)> {
 
 // ---------------------------------------------------------------- очередь уведомлений
 
+// WlanRegisterNotification covers all adapters. Use the context only as an opaque
+// ID, so a late callback can never dereference a dropped receiver or wake another scan.
+type ScanResult = Result<(), u32>;
+struct Listener {
+    id: usize,
+    guid: GUID,
+    tx: SyncSender<ScanResult>,
+}
+static SCANS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
+static NEXT_SCAN: AtomicUsize = AtomicUsize::new(1);
+
+extern "system" fn scan_notification(p: *const WlanNotificationData, ctx: *mut c_void) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some(d) = (unsafe { p.as_ref() }) else { return };
+        if d.source != SRC_ACM {
+            return;
+        }
+        let event = match d.code {
+            7 => Ok(()),
+            8 => Err(if !d.data.is_null() && d.data_size >= 4 {
+                unsafe { d.data.cast::<u32>().read_unaligned() }
+            } else {
+                0
+            }),
+            _ => return,
+        };
+        let listeners = SCANS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = listeners.iter().find(|l| l.id == ctx as usize && l.guid == d.guid) {
+            let _ = l.tx.try_send(event);
+        }
+    });
+}
+
+pub(crate) struct ScanListener<'a> {
+    id: usize,
+    session: &'a Session,
+    rx: Receiver<ScanResult>,
+}
+
+impl<'a> ScanListener<'a> {
+    pub(crate) fn register(session: &'a Session, guid: GUID) -> Result<Self, u32> {
+        let (tx, rx) = sync_channel(1);
+        let id = NEXT_SCAN.fetch_add(1, Ordering::Relaxed);
+        let rc = unsafe {
+            WlanRegisterNotification(
+                session.0,
+                SRC_ACM,
+                0,
+                Some(scan_notification),
+                id as *mut c_void,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if rc != 0 {
+            return Err(rc);
+        }
+        SCANS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Listener { id, guid, tx });
+        Ok(Self { id, session, rx })
+    }
+
+    pub(crate) fn wait(&self, timeout: Duration) -> Result<Completion, u32> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(event) => event.map(|_| Completion::Notified),
+            Err(_) => Ok(Completion::TimedOut),
+        }
+    }
+}
+
+impl Drop for ScanListener<'_> {
+    fn drop(&mut self) {
+        SCANS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|l| l.id != self.id);
+        // Never hold the callback mutex when unregistering: Windows waits for callbacks.
+        unsafe {
+            WlanRegisterNotification(
+                self.session.0,
+                0,
+                0,
+                None,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+        }
+    }
+}
+
 struct Item {
+    guid: GUID,
     t: f64,
     src: u32,
     code: u32,
@@ -382,10 +478,11 @@ static QUEUE: Mutex<VecDeque<Item>> = Mutex::new(VecDeque::new());
 extern "system" fn on_notification(p: *const WlanNotificationData, _ctx: *mut c_void) {
     // паника в callback службы недопустима: всё под catch_unwind
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let d = unsafe { &*p };
+        let Some(d) = (unsafe { p.as_ref() }) else { return };
         let off = d.code & 0x0FFF;
         let size = d.data_size as usize;
         let mut item = Item {
+            guid: d.guid,
             t: now_unix(),
             src: d.source,
             code: d.code,
@@ -424,7 +521,7 @@ extern "system" fn on_notification(p: *const WlanNotificationData, _ctx: *mut c_
 
 struct Monitor {
     sink: Arc<dyn ConnSink>,
-    interface_index: usize,
+    adapter: (String, GUID),
     interval: f64,
     ip_tick: u64,
 }
@@ -582,9 +679,9 @@ impl Monitor {
         self.sink.with_conn(&mut |c| c.status = text.clone());
     }
 
-    fn drain(&self) {
+    fn drain(&self, guid: &GUID) {
         let items: Vec<Item> = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
-        for it in &items {
+        for it in items.iter().filter(|it| it.guid == *guid) {
             self.sink.with_conn(&mut |c| handle_item(c, it));
         }
     }
@@ -615,12 +712,9 @@ impl Monitor {
             Ok(s) => s,
             Err(_) => return self.status(with_lang(lang, || tr("ошибка: не удалось открыть WLAN API"))),
         };
-        let ifaces = match s.interfaces() {
-            Ok(v) if !v.is_empty() => v,
-            Ok(_) => return self.status(with_lang(lang, || tr("Wi-Fi адаптер не найден"))),
-            Err(e) => return self.status(with_lang(lang, || trf("ошибка монитора: %s", &[Arg::S(e)]))),
-        };
-        let (desc, guid) = &ifaces[self.interface_index.min(ifaces.len() - 1)];
+        let (desc, selected) = self.adapter.clone();
+        let guid = &selected;
+        QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let mut prev = 0u32;
         let (mut rc, mut mode) = (ERROR_ACCESS_DENIED, String::new());
         for (mask, label) in [
@@ -666,7 +760,9 @@ impl Monitor {
             self.sink.with_conn(&mut |c| {
                 c.add_sample(smp.clone());
             });
-            self.drain();
+            self.drain(guid);
+            // Expire silent attempts even when no further stage notifications arrive.
+            self.sink.with_conn(&mut |c| c.sessions.advance(t));
             self.poll_ip(t, &gstr);
             match stop.recv_timeout(Duration::from_secs_f64(self.interval)) {
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -700,11 +796,11 @@ impl MonitorHandle for Handle {
 }
 
 /// Запуск монитора в своём потоке.
-pub fn start(sink: Arc<dyn ConnSink>, interface_index: usize) -> Result<Box<dyn MonitorHandle>, String> {
+pub(crate) fn start(sink: Arc<dyn ConnSink>, adapter: (String, GUID)) -> Result<Box<dyn MonitorHandle>, String> {
     let (tx, rx) = channel();
     let m = Monitor {
         sink,
-        interface_index,
+        adapter,
         interval: 1.0,
         ip_tick: 0,
     };
@@ -720,4 +816,51 @@ pub fn start(sink: Arc<dyn ConnSink>, interface_index: usize) -> Result<Box<dyn 
         })
         .map_err(|e| e.to_string())?;
     Ok(Box::new(Handle(Mutex::new(Some(tx)))))
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+    #[test]
+    fn notification_must_match_scan_adapter_source_and_context() {
+        let (tx, rx) = sync_channel(1);
+        let id = NEXT_SCAN.fetch_add(1, Ordering::Relaxed);
+        let ctx = id as *mut c_void;
+        let guid = GUID {
+            data1: 1,
+            data2: 2,
+            data3: 3,
+            data4: [0; 8],
+        };
+        SCANS.lock().unwrap().push(Listener { id, guid, tx });
+        let mut data = WlanNotificationData {
+            source: SRC_ACM,
+            code: 7,
+            guid,
+            data_size: 0,
+            data: std::ptr::null_mut(),
+        };
+        scan_notification(&data, std::ptr::null_mut());
+        data.guid.data1 = 5;
+        scan_notification(&data, ctx);
+        data.guid = guid;
+        data.source = SRC_MSM;
+        scan_notification(&data, ctx);
+        data.source = SRC_ACM;
+        data.code = 10;
+        scan_notification(&data, ctx);
+        assert!(rx.try_recv().is_err());
+        data.code = 7;
+        scan_notification(&data, ctx);
+        assert_eq!(rx.try_recv().unwrap(), Ok(()));
+        let mut code = 456u32;
+        data.code = 8;
+        data.data_size = 4;
+        data.data = std::ptr::addr_of_mut!(code).cast();
+        scan_notification(&data, ctx);
+        assert_eq!(rx.try_recv().unwrap(), Err(456));
+        SCANS.lock().unwrap().retain(|l| l.id != id);
+        scan_notification(&data, ctx);
+        assert!(rx.try_recv().is_err());
+    }
 }
