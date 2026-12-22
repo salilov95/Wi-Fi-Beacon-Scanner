@@ -87,7 +87,7 @@ the app shows the reason and offers to open the report so you can save it as PDF
   real failures.
 - This is not monitor mode: we see what the WLAN AutoConfig service provides. Retransmissions, EAPOL and
   roaming frames are not visible this way.
-- Windows rate-limits scans; `WlanScan` may return an error, in which case the cache is read.
+- If Windows rejects a `WlanScan` request, the app keeps the previous snapshot and displays the error. Increase the auto-scan interval if this happens frequently.
 - Since Windows 11 24H2, Wi-Fi scanning requires location permission. On the first scan Windows shows a prompt
   by itself; until access is granted, `WlanScan` and `WlanGetNetworkBssList` return `ERROR_ACCESS_DENIED`.
   The app shows a banner with an "Open location settings" button and retries with auto-scan.

@@ -2,7 +2,7 @@
 
 [← README](../../README.md) · [Русский](../ru/diagnostics.md)
 
-## Windows scan freshness in 2.3.0 beta
+## Windows scan freshness in 2.3.0
 
 After [WlanScan](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanscan) the window waits up to four seconds for a notification from the selected adapter. An empty list can trigger up to six additional seconds of retries.
 
@@ -15,7 +15,7 @@ Saved JSON remains compatible with 2.2.0. Reception times and notification statu
 
 ### Adapters, files and survey points
 
-Starting with 2.3.0-beta.2 the adapter selection follows the same device until the window closes. After connecting a new adapter, run a scan to refresh the list. Numbers distinguish adapters with identical names. The status bar indicates when the visible data comes from another adapter.
+Starting with 2.3.0 the adapter selection follows the same device until the window closes. After connecting a new adapter, run a scan to refresh the list. Numbers distinguish adapters with identical names. The status bar indicates when the visible data comes from another adapter.
 
 Opening JSON turns off auto-scan. The file stays visible until a scan succeeds. A successful scan after a file import or adapter switch starts a new signal history. Save the original snapshot as a baseline for comparison. If a scan changes the snapshot before export, check the table and repeat the export.
 
