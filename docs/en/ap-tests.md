@@ -38,3 +38,11 @@ Enterprise uses the log window selected in Windows log. Event 12011 with EAP typ
 Sessions and logs belong to the running application. A snapshot contains no client history. Demo sessions are synthetic. Imported metadata stays in memory until cleared or reloaded. Changing the selected BSSID retains the import.
 
 PCAP and PCAPNG Enhanced Packet Blocks support Ethernet, raw 802.11 and Radiotap, up to 32 MiB and 300,000 frames. The table shows up to 5,000 events in pages of 100. Other packet blocks are skipped. Class/channel announcements are grouped by BSSID and frame type. Select the entire file for Ethernet EAPOL. Protected frames are not decrypted. ICMP covers the entire capture for the first 128 flows by addresses and ID. Use a separate capture per trial and inspect original frames by number in Wireshark.
+
+## Beacon report for one BSSID
+
+Select a row and open **Beacon → Beacon report · HTML**. The standalone file includes all available fields, including collapsed elements. Jump to the decoded or raw data and use Ctrl+P to save a PDF.
+
+Offsets start at the beginning of the IE block. Each element includes ID, length and payload. Repeated and unknown elements retain their order. Incomplete trailing data is marked separately. Windows may combine Beacon and Probe Response data. Full frames, MAC headers and FCS are unavailable.
+
+Copy the JSON block to a UTF-8 .json file and open it as a snapshot to analyse it again. Check SSID, BSSID, adapter details and raw bytes before sharing.

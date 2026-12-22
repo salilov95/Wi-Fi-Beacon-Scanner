@@ -6,6 +6,11 @@
 
 ## [Не выпущено]
 
+## [2.4.0-beta.1] - 2026-12-22
+
+### Добавлено
+- На вкладке Beacon рядом с копированием доступен автономный HTML-отчёт по выбранному BSSID. В нём есть параметры BSS, полная расшифровка доступных IE, HEX со смещениями и JSON для повторного анализа. Для печати в PDF используй Ctrl+P.
+
 ## [2.3.0] - 2026-12-22
 
 ### Добавлено
@@ -279,6 +284,7 @@
   beacon, сравнение), отчёты PDF/Excel/HTML/CSV/JSON, темы оформления.
 
 [Не выпущено]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0...HEAD
+[2.4.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0...feature/beacon-report
 [2.3.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.3.0
 [2.3.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/32e8092...5a29820
 [2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...32e8092

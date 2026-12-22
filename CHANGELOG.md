@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.4.0-beta.1] - 2026-12-22
+
+### Added
+- Export a standalone HTML report for the selected BSSID from the Beacon tab. It includes BSS parameters, all available IE decodes, HEX with offsets and a reusable JSON snapshot. Print to PDF using Ctrl+P.
+
 ## [2.3.0] - 2026-12-22
 
 ### Added
@@ -280,6 +285,7 @@ reference scans in `contract/`.
   HTML/CSV/JSON reports, color themes.
 
 [Unreleased]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0...HEAD
+[2.4.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.3.0...feature/beacon-report
 [2.3.0]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/releases/tag/v2.3.0
 [2.3.0-beta.2]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/32e8092...5a29820
 [2.3.0-beta.1]: https://github.com/salilov95/Wi-Fi-Beacon-Scanner/compare/v2.2.0...32e8092
